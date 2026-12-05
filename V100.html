@@ -41,32 +41,107 @@
 
         /* ══ THÈMES ══ */
         body.theme-noel {
-            --deep: #0a0f0a;
-            --ocean: #0d2b0d;
-            --teal: #c0392b;
-            --aurora1: #e74c3c;
-            --aurora2: #27ae60;
-            --aurora3: #f39c12;
-            --glacier: #fff5f5;
-            --gold: #f1c40f;
-            --text-accent: #f8d7d7;
+            --deep: #100b0b;
+            --ocean: #173323;
+            --teal: #c34a43;
+            --aurora1: #c34a43;
+            --aurora2: #347653;
+            --aurora3: #d7ad5b;
+            --glacier: #fff7e8;
+            --gold: #e4c078;
+            --text-accent: #f2d9a0;
         }
 
         body.theme-noel .aurora-bg::before {
-            background: #c0392b;
+            background: #a93636;
         }
 
         body.theme-noel .aurora-bg::after {
-            background: #27ae60;
+            background: #286343;
         }
 
         body.theme-noel .aurora-bg .a3 {
-            background: #f39c12;
+            background: #bd9144;
         }
 
         body.theme-noel nav {
-            background: rgba(10, 15, 10, .9);
-            border-bottom-color: rgba(231, 76, 60, .2);
+            background: rgba(16, 11, 11, .92);
+            border-bottom-color: rgba(215, 173, 91, .3);
+        }
+
+        body.theme-noel nav.scrolled {
+            background: rgba(13, 25, 18, .97);
+        }
+
+        body.theme-noel .logo {
+            color: #f2d9a0;
+        }
+
+        .christmas-countdown {
+            display: none;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 11px;
+            border: 1px solid rgba(215, 173, 91, .38);
+            border-radius: 999px;
+            color: #f2d9a0;
+            background: rgba(88, 30, 30, .35);
+            font-size: .78rem;
+            font-weight: 800;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .christmas-countdown strong {
+            color: #fff7e8;
+            letter-spacing: .04em;
+        }
+
+        .christmas-countdown-label {
+            display: inline;
+        }
+
+        body.theme-noel .christmas-countdown {
+            display: inline-flex;
+        }
+
+        body.theme-noel .t-snowflake {
+            position: absolute;
+            top: -12px;
+            display: block;
+            width: var(--snow-size);
+            height: var(--snow-size);
+            border-radius: 50%;
+            background: rgba(255, 255, 255, .9);
+            box-shadow: 0 0 8px rgba(220, 239, 255, .65);
+            opacity: var(--snow-opacity);
+            animation: christmas-snowfall var(--snow-duration) linear var(--snow-delay) infinite;
+        }
+
+        @keyframes christmas-snowfall {
+            0% {
+                transform: translate3d(0, -4vh, 0);
+            }
+
+            50% {
+                transform: translate3d(24px, 52vh, 0);
+            }
+
+            100% {
+                transform: translate3d(-12px, 108vh, 0);
+            }
+        }
+
+        @media (max-width: 600px) {
+            .christmas-countdown {
+                gap: 4px;
+                padding: 6px 7px;
+                font-size: .72rem;
+            }
+
+            .christmas-countdown-label {
+                display: none;
+            }
         }
 
         body.theme-hiver {
@@ -342,6 +417,25 @@
             pointer-events: none;
             z-index: 1;
             overflow: hidden;
+        }
+
+        body.theme-noel .t-snowflake {
+            position: absolute;
+            top: -12px;
+            display: block;
+            width: var(--snow-size);
+            height: var(--snow-size);
+            border-radius: 50%;
+            background: rgba(255, 255, 255, .9);
+            box-shadow: 0 0 8px rgba(220, 239, 255, .65);
+            opacity: var(--snow-opacity);
+            animation: christmas-snowfall var(--snow-duration) linear var(--snow-delay) infinite;
+        }
+
+        @keyframes christmas-snowfall {
+            0% { transform: translate3d(0, -4vh, 0); }
+            50% { transform: translate3d(24px, 52vh, 0); }
+            100% { transform: translate3d(-12px, 108vh, 0); }
         }
 
         .t-particle {
@@ -8439,8 +8533,12 @@
             <span></span><span></span><span></span>
         </button>
         <a href="index.html" target="_top" class="logo" aria-label="PenguStream - Accueil">
-            🐧 PenguStream
+            PenguStream
         </a>
+        <span class="christmas-countdown" role="timer" aria-label="Temps restant avant Noël" aria-live="off">
+            <span class="christmas-countdown-label">Noël dans</span>
+            <strong id="christmas-countdown-time">-- j -- h -- min -- s</strong>
+        </span>
         <div id="nav-account-actions" aria-label="Compte et abonnement">
             <a class="nav-premium-link" href="premium.html" target="_top" aria-label="Premium" title="Premium">👑 <span class="nav-link-label">Premium</span></a>
             <a id="nav-login" class="nav-auth-link" href="connexion.html" target="_top" aria-label="Connexion" title="Connexion">👤 <span class="nav-link-label">Connexion</span></a>
@@ -16596,9 +16694,9 @@
                     particles: ['❄️', '🌨️', '⛄', '❄️', '❄️', '🌬️'],
                 },
                 {
-                    id: 'noel', name: 'Noël', icon: '🎄', desc: 'Joyeux Noël !',
+                    id: 'noel', name: 'Noël', icon: '25', desc: 'Neige et compte à rebours',
                     bg: 'linear-gradient(135deg,#0a0f0a,#0d2b0d)',
-                    particles: ['❄️', '🎄', '🎅', '⭐', '🦌', '🎁', '⛄', '✨'],
+                    particles: [],
                 },
                 {
                     id: 'halloween', name: 'Halloween', icon: '🎃', desc: 'Boo !',
@@ -16652,6 +16750,27 @@
             var currentThemeId = 'default';
             var particleInterval = null;
 
+            function updateChristmasCountdown() {
+                var countdown = document.getElementById('christmas-countdown-time');
+                if (!countdown) return;
+
+                var now = new Date();
+                var christmas = new Date(now.getFullYear(), 11, 25, 0, 0, 0, 0);
+                if (now >= christmas) christmas = new Date(now.getFullYear() + 1, 11, 25, 0, 0, 0, 0);
+
+                var remainingSeconds = Math.floor((christmas.getTime() - now.getTime()) / 1000);
+                var days = Math.floor(remainingSeconds / 86400);
+                var hours = Math.floor((remainingSeconds % 86400) / 3600);
+                var minutes = Math.floor((remainingSeconds % 3600) / 60);
+                var seconds = remainingSeconds % 60;
+                var compact = window.matchMedia('(max-width: 600px)').matches;
+                countdown.textContent = days + ' j ' + String(hours).padStart(2, '0') + ' h'
+                    + (compact ? '' : ' ' + String(minutes).padStart(2, '0') + ' min ' + String(seconds).padStart(2, '0') + ' s');
+            }
+
+            updateChristmasCountdown();
+            window.setInterval(updateChristmasCountdown, 1000);
+
             // ── Appliquer un thème visuellement ──
             function applyTheme(themeId, save) {
                 var theme = THEMES.find(function (t) { return t.id === themeId; }) || THEMES[0];
@@ -16671,7 +16790,9 @@
 
                 // Particules
                 clearParticles();
-                if ((theme.particles && theme.particles.length > 0) || theme.particleImage) {
+                if (theme.id === 'noel') {
+                    startSnowfall();
+                } else if ((theme.particles && theme.particles.length > 0) || theme.particleImage) {
                     startParticles(theme.particles || [], theme.particleImage);
                 }
 
@@ -16739,6 +16860,28 @@
                 particleInterval = setInterval(function () {
                     if (container.children.length < 35) spawnParticle();
                 }, 800);
+            }
+
+            function startSnowfall() {
+                var container = document.getElementById('theme-particles');
+                if (!container
+                    || document.body.classList.contains('low-data')
+                    || document.body.classList.contains('low-resource')
+                    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+                for (var index = 0; index < 60; index++) {
+                    var flake = document.createElement('span');
+                    flake.className = 't-snowflake';
+                    flake.setAttribute('aria-hidden', 'true');
+                    flake.style.cssText = [
+                        'left:' + Math.random() * 100 + '%',
+                        '--snow-size:' + (2 + Math.random() * 5) + 'px',
+                        '--snow-duration:' + (9 + Math.random() * 13) + 's',
+                        '--snow-delay:-' + Math.random() * 20 + 's',
+                        '--snow-opacity:' + (0.35 + Math.random() * 0.6),
+                    ].join(';');
+                    container.appendChild(flake);
+                }
             }
 
             function clearParticles() {
