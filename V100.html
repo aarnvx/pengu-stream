@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#051e30">
+    <meta name="google-adsense-account" content="ca-pub-8845159860652598">
     <meta name="google-site-verification" content="bSP9qBtH2qctx8x5rJsCVrlZ8AYkbnVB6rHrFHr1nW4" />
     <meta name="description" content="PenguStream - Le Streaming Glacial. Regardez films, séries et animés gratuitement, sans publicités, en streaming illimité.">
     <meta property="og:title" content="PenguStream - Le Streaming Glacial">
@@ -97,12 +98,12 @@
             letter-spacing: .04em;
         }
 
-        .christmas-countdown-label {
-            display: inline;
-        }
-
         body.theme-noel .christmas-countdown {
             display: inline-flex;
+        }
+
+        .christmas-countdown-label {
+            display: inline;
         }
 
         body.theme-noel .t-snowflake {
@@ -417,25 +418,6 @@
             pointer-events: none;
             z-index: 1;
             overflow: hidden;
-        }
-
-        body.theme-noel .t-snowflake {
-            position: absolute;
-            top: -12px;
-            display: block;
-            width: var(--snow-size);
-            height: var(--snow-size);
-            border-radius: 50%;
-            background: rgba(255, 255, 255, .9);
-            box-shadow: 0 0 8px rgba(220, 239, 255, .65);
-            opacity: var(--snow-opacity);
-            animation: christmas-snowfall var(--snow-duration) linear var(--snow-delay) infinite;
-        }
-
-        @keyframes christmas-snowfall {
-            0% { transform: translate3d(0, -4vh, 0); }
-            50% { transform: translate3d(24px, 52vh, 0); }
-            100% { transform: translate3d(-12px, 108vh, 0); }
         }
 
         .t-particle {
