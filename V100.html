@@ -4009,6 +4009,80 @@
             cursor: pointer;
         }
 
+        .watch-party-panel {
+            position: fixed;
+            z-index: 8;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            padding: 18px;
+            background: rgba(0, 0, 0, .76);
+            backdrop-filter: blur(12px);
+        }
+
+        .watch-party-panel[hidden] {
+            display: none;
+        }
+
+        .watch-party-card {
+            width: min(100%, 410px);
+            padding: 24px;
+            border: 1px solid rgba(184, 224, 247, .16);
+            border-radius: 20px;
+            background: #0c1422;
+            box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
+        }
+
+        .watch-party-card h2 {
+            margin: 0;
+            font-family: 'Righteous', cursive;
+        }
+
+        .watch-party-card p {
+            color: rgba(255, 255, 255, .64);
+            line-height: 1.5;
+        }
+
+        .watch-party-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 9px;
+        }
+
+        .watch-party-actions button,
+        .watch-party-actions input {
+            min-height: 42px;
+            padding: 9px 12px;
+            border: 1px solid rgba(255, 255, 255, .14);
+            border-radius: 9px;
+            background: rgba(255, 255, 255, .07);
+            color: white;
+            font: 800 .9rem 'Nunito', sans-serif;
+        }
+
+        .watch-party-actions button {
+            cursor: pointer;
+        }
+
+        .watch-party-actions input {
+            min-width: 0;
+            flex: 1;
+            text-transform: uppercase;
+        }
+
+        .watch-party-code {
+            margin: 14px 0;
+            color: var(--aurora1);
+            font: 900 1.5rem monospace;
+            letter-spacing: .2em;
+            text-align: center;
+        }
+
+        .watch-party-status {
+            min-height: 1.5em;
+            font-size: .85rem;
+        }
+
         .player-header {
             width: 100%;
             max-width: 1000px;
@@ -10511,6 +10585,7 @@
                 </div>
                 <div class="player-tools">
                     <button class="player-list-btn" id="player-list-btn" hidden>＋&nbsp; Ma liste</button>
+                    <button class="player-list-btn" type="button" onclick="openWatchPartyPanel()">👥&nbsp; Regarder ensemble</button>
                     <button class="player-list-btn" id="player-remote-open" type="button" onclick="openPlayerRemote()">📱&nbsp; Télécommande</button>
                     <label class="player-source-label" for="player-source-selector">Lecteur</label>
                     <select id="player-source-selector" onchange="changePlayerSource()" aria-label="Choisir un lecteur">
@@ -10541,6 +10616,24 @@
                 <a class="player-remote-address" id="player-remote-address" href="#" target="_blank" rel="noopener noreferrer"></a>
                 <p>Scanne ce QR code avec ton téléphone. Fermer cette fenêtre masque seulement le code : la connexion reste active jusqu’à la fermeture du lecteur.</p>
                 <button class="player-remote-close" type="button" onclick="closePlayerRemote()">Fermer</button>
+            </section>
+        </div>
+        <div class="watch-party-panel" id="watch-party-panel" hidden>
+            <section class="watch-party-card" role="dialog" aria-modal="true" aria-labelledby="watch-party-title">
+                <h2 id="watch-party-title">👥 Regarder ensemble</h2>
+                <p>Crée un salon et partage son code, ou rejoins le salon d’un ami. Le nombre de participants n’est pas limité.</p>
+                <div class="watch-party-actions">
+                    <button type="button" onclick="createWatchParty()">Créer un salon</button>
+                    <input id="watch-party-code-input" type="text" maxlength="8" autocomplete="off" placeholder="CODE DU SALON" aria-label="Code du salon">
+                    <button type="button" onclick="joinWatchParty()">Rejoindre</button>
+                </div>
+                <div class="watch-party-code" id="watch-party-code" hidden></div>
+                <p class="watch-party-status" id="watch-party-status" role="status" aria-live="polite"></p>
+                <div class="watch-party-actions">
+                    <button type="button" onclick="leaveWatchParty()">Quitter le salon</button>
+                    <button type="button" onclick="closeWatchPartyPanel()">Fermer</button>
+                </div>
+                <p>La synchronisation lecture/pause/position fonctionne si le lecteur autorise le contrôle vidéo. Le volume reste indépendant pour chacun.</p>
             </section>
         </div>
     </div>
@@ -12813,6 +12906,14 @@
                     }
                     document.getElementById('player-embed-container').innerHTML = protectPlayerEmbed(processed);
                 }
+                if (watchPartyChannel && Date.now() >= watchPartySuppressUntil) {
+                    var sourceSelector = document.getElementById('player-source-selector');
+                    var sourceId = sourceSelector && sourceSelector.value;
+                    if (sourceId && playerSources.some(function (source) { return source.id === sourceId; })) {
+                        sendWatchPartyEvent('watch-party-source', { sourceId: sourceId });
+                        if (watchPartyLastContent) watchPartyLastContent.sourceId = sourceId;
+                    }
+                }
             };
 
             var playerCurrentSerie = null;
@@ -12988,6 +13089,226 @@
             var remotePageChannel = null;
             var remotePageConnected = false;
             var remoteSearchTimer = null;
+            var watchPartyChannel = null;
+            var watchPartyRoom = '';
+            var watchPartyLastContent = null;
+            var watchPartyWatchedVideos = [];
+            var watchPartyWatchedFrames = [];
+            var watchPartySuppressUntil = 0;
+            var watchPartyLastSeekSent = 0;
+
+            function setWatchPartyStatus(message) {
+                var status = document.getElementById('watch-party-status');
+                if (status) status.textContent = message;
+            }
+
+            function sendWatchPartyEvent(event, payload) {
+                if (!watchPartyChannel) return;
+                watchPartyChannel.send({
+                    type: 'broadcast',
+                    event: event,
+                    payload: payload
+                }).catch(function (error) {
+                    console.warn('Impossible de synchroniser le salon de visionnage.', error);
+                    setWatchPartyStatus('Erreur de synchronisation. Vérifie ta connexion Internet.');
+                });
+            }
+
+            function getWatchPartyVideo() {
+                return getControllablePlayerVideo();
+            }
+
+            function broadcastWatchPartyContent(embedCode, title, cat, access) {
+                if (!watchPartyChannel || Date.now() < watchPartySuppressUntil ||
+                    typeof embedCode !== 'string' || !embedCode.trim()) return;
+                if (embedCode.length > 5000) {
+                    setWatchPartyStatus('Ce lecteur est trop volumineux pour être partagé dans le salon.');
+                    return;
+                }
+                var safeTitle = String(title || 'Lecture').slice(0, 200);
+                var safeCat = String(cat || '').slice(0, 40);
+                var safeAccess = access === 'vip' ? 'vip' : 'free';
+                if (watchPartyLastContent &&
+                    watchPartyLastContent.embedCode === embedCode &&
+                    watchPartyLastContent.title === safeTitle &&
+                    watchPartyLastContent.cat === safeCat &&
+                    watchPartyLastContent.access === safeAccess) return;
+                watchPartyLastContent = {
+                    embedCode: embedCode,
+                    title: safeTitle,
+                    cat: safeCat,
+                    access: safeAccess,
+                    sourceId: document.getElementById('player-source-selector').value
+                };
+                sendWatchPartyEvent('watch-party-content', watchPartyLastContent);
+                setTimeout(bindWatchPartyVideo, 500);
+            }
+
+            function broadcastWatchPartyPlayback(video, action) {
+                if (!watchPartyChannel || Date.now() < watchPartySuppressUntil) return;
+                sendWatchPartyEvent('watch-party-playback', {
+                    action: action,
+                    currentTime: Number(video.currentTime) || 0
+                });
+            }
+
+            function bindWatchPartyVideo() {
+                var iframe = document.querySelector('#player-embed-container iframe');
+                if (iframe && watchPartyWatchedFrames.indexOf(iframe) === -1) {
+                    watchPartyWatchedFrames.push(iframe);
+                    iframe.addEventListener('load', bindWatchPartyVideo);
+                }
+                var video = getWatchPartyVideo();
+                if (!video || watchPartyWatchedVideos.indexOf(video) !== -1) return;
+                watchPartyWatchedVideos.push(video);
+                video.addEventListener('play', function () { broadcastWatchPartyPlayback(video, 'play'); });
+                video.addEventListener('pause', function () { broadcastWatchPartyPlayback(video, 'pause'); });
+                video.addEventListener('seeking', function () {
+                    var now = Date.now();
+                    if (now - watchPartyLastSeekSent < 500) return;
+                    watchPartyLastSeekSent = now;
+                    broadcastWatchPartyPlayback(video, 'seek');
+                });
+            }
+
+            function applyWatchPartyPlayback(payload, attempt) {
+                var video = getWatchPartyVideo();
+                if (!video) {
+                    if (attempt < 20) setTimeout(function () { applyWatchPartyPlayback(payload, attempt + 1); }, 500);
+                    return;
+                }
+                watchPartySuppressUntil = Date.now() + 1200;
+                if (typeof payload.currentTime === 'number' && isFinite(payload.currentTime) &&
+                    Math.abs(video.currentTime - payload.currentTime) > 1.5) {
+                    try { video.currentTime = Math.max(0, payload.currentTime); } catch (error) {
+                        console.warn('Impossible d’aligner la position du lecteur.', error);
+                    }
+                }
+                if (payload.action === 'play') {
+                    video.play().catch(function (error) {
+                        console.warn('La lecture synchronisée a été bloquée par le navigateur.', error);
+                        setWatchPartyStatus('Clique sur Lecture dans le lecteur : le navigateur bloque parfois la lecture automatique.');
+                    });
+                } else if (payload.action === 'pause') {
+                    video.pause();
+                }
+            }
+
+            window.openWatchPartyPanel = function () {
+                var panel = document.getElementById('watch-party-panel');
+                if (panel) panel.hidden = false;
+                var code = document.getElementById('watch-party-code');
+                if (code) {
+                    code.hidden = !watchPartyRoom;
+                    code.textContent = watchPartyRoom;
+                }
+                if (watchPartyRoom) setWatchPartyStatus('Connecté au salon. Partage le code avec tes amis.');
+            };
+
+            window.closeWatchPartyPanel = function () {
+                var panel = document.getElementById('watch-party-panel');
+                if (panel) panel.hidden = true;
+            };
+
+            function connectWatchParty(room, isNewRoom) {
+                if (!window.sb) {
+                    setWatchPartyStatus('La connexion temps réel est indisponible. Recharge la page et réessaie.');
+                    return;
+                }
+                if (watchPartyChannel) window.sb.removeChannel(watchPartyChannel);
+                watchPartyRoom = room;
+                watchPartyLastContent = null;
+                var codeEl = document.getElementById('watch-party-code');
+                codeEl.textContent = room;
+                codeEl.hidden = false;
+                setWatchPartyStatus('Connexion au salon…');
+                watchPartyChannel = window.sb.channel('pengu-watch-party-' + room, {
+                    config: { broadcast: { self: false } }
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-join' }, function () {
+                    if (watchPartyLastContent) {
+                        sendWatchPartyEvent('watch-party-content', watchPartyLastContent);
+                        var video = getWatchPartyVideo();
+                        if (video) {
+                            sendWatchPartyEvent('watch-party-playback', {
+                                action: video.paused ? 'pause' : 'play',
+                                currentTime: Number(video.currentTime) || 0
+                            });
+                        }
+                    }
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-content' }, function (message) {
+                    var content = message.payload || {};
+                    if (typeof content.embedCode !== 'string' || content.embedCode.length > 5000) return;
+                    watchPartyLastContent = content;
+                    watchPartySuppressUntil = Date.now() + 1500;
+                    window.openPlayer(content.embedCode, content.title, content.cat, content.access, null);
+                    if (content.sourceId && playerSources.some(function (source) { return source.id === content.sourceId; })) {
+                        var selector = document.getElementById('player-source-selector');
+                        if (selector && selector.value !== content.sourceId) {
+                            selector.value = content.sourceId;
+                            window.changePlayerSource();
+                        }
+                    }
+                    setTimeout(bindWatchPartyVideo, 500);
+                    setWatchPartyStatus('Lecture synchronisée : ' + (content.title || 'Lecture'));
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-playback' }, function (message) {
+                    var playback = message.payload || {};
+                    if (['play', 'pause', 'seek'].indexOf(playback.action) === -1) return;
+                    applyWatchPartyPlayback(playback, 0);
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-source' }, function (message) {
+                    var sourceId = message.payload && message.payload.sourceId;
+                    if (!playerSources.some(function (source) { return source.id === sourceId; })) return;
+                    var selector = document.getElementById('player-source-selector');
+                    if (!selector || selector.value === sourceId) return;
+                    watchPartySuppressUntil = Date.now() + 1500;
+                    selector.value = sourceId;
+                    window.changePlayerSource();
+                    if (watchPartyLastContent) watchPartyLastContent.sourceId = sourceId;
+                    setWatchPartyStatus('Lecteur synchronisé : ' + (selector.options[selector.selectedIndex].text || sourceId));
+                });
+                watchPartyChannel.subscribe(function (status) {
+                    if (status === 'SUBSCRIBED') {
+                        setWatchPartyStatus(isNewRoom
+                            ? 'Salon créé. Partage le code à tes amis.'
+                            : 'Connecté. En attente de la lecture partagée…');
+                        if (!isNewRoom) sendWatchPartyEvent('watch-party-join', {});
+                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                        setWatchPartyStatus('Échec de connexion au salon. Vérifie ta connexion Internet et le code.');
+                    }
+                });
+            }
+
+            window.createWatchParty = function () {
+                var alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+                var random = new Uint8Array(8);
+                window.crypto.getRandomValues(random);
+                var room = Array.prototype.map.call(random, function (value) {
+                    return alphabet[value % alphabet.length];
+                }).join('');
+                connectWatchParty(room, true);
+            };
+
+            window.joinWatchParty = function () {
+                var input = document.getElementById('watch-party-code-input');
+                var room = String(input && input.value || '').trim().toUpperCase();
+                if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(room)) {
+                    setWatchPartyStatus('Entre un code de salon valide de 8 caractères.');
+                    return;
+                }
+                connectWatchParty(room, false);
+            };
+
+            window.leaveWatchParty = function () {
+                if (watchPartyChannel && window.sb) window.sb.removeChannel(watchPartyChannel);
+                watchPartyChannel = null;
+                watchPartyRoom = '';
+                watchPartyLastContent = null;
+                document.getElementById('watch-party-code').hidden = true;
+                setWatchPartyStatus('Tu as quitté le salon.');
+            };
 
             function newRemoteRoomCode() {
                 var bytes = new Uint8Array(16);
@@ -13495,6 +13816,8 @@
                 document.getElementById('player-modal').classList.add('open');
                 document.body.style.overflow = 'hidden';
                 document.body.classList.add('player-open');
+                broadcastWatchPartyContent(embedCode, title, cat, access);
+                setTimeout(bindWatchPartyVideo, 500);
                 updateRemoteHostState();
             };
 
@@ -13655,7 +13978,9 @@
                     processed = '<div class="player-loading-note">⏳ Chargement du lecteur…</div>' + processed;
                 }
                 document.getElementById('player-embed-container').innerHTML = protectPlayerEmbed(processed);
+                broadcastWatchPartyContent(url, title, 'serie', 'free');
                 startPlayerEpisodeMonitor(episode);
+                setTimeout(bindWatchPartyVideo, 500);
                 updateRemoteHostState();
                 document.getElementById('player-embed-container').scrollIntoView({ behavior: 'smooth', block: 'start' });
             };
