@@ -13037,7 +13037,7 @@
                 if (typeof data === 'string') {
                     try { data = JSON.parse(data); } catch (error) { return null; }
                 }
-                var result = { currentTime: null, duration: null, ended: false };
+                var result = { currentTime: null, duration: null, ended: false, action: null };
                 var visited = [];
                 function inspect(value, depth) {
                     if (!value || typeof value !== 'object' || depth > 4 || visited.indexOf(value) !== -1) return;
@@ -13055,6 +13055,16 @@
                         }
                         if (typeof nestedValue === 'string' && /^(ended|complete|completed|finish|finished)$/i.test(nestedValue)) result.ended = true;
                         if (nestedValue === true && /^(ended|isended|completed|iscompleted)$/i.test(normalizedKey)) result.ended = true;
+                        if (/^(paused|ispaused)$/i.test(normalizedKey) && typeof nestedValue === 'boolean') {
+                            result.action = nestedValue ? 'pause' : 'play';
+                        } else if (/^(playing|isplaying)$/i.test(normalizedKey) && typeof nestedValue === 'boolean') {
+                            result.action = nestedValue ? 'play' : 'pause';
+                        } else if (/^(state|status|action|event|type|name|playbackstate)$/i.test(normalizedKey) &&
+                            typeof nestedValue === 'string') {
+                            var state = nestedValue.toLowerCase();
+                            if (/^(pause|paused|playbackpaused)$/.test(state)) result.action = 'pause';
+                            else if (/^(play|playing|resume|resumed|playbackplaying)$/.test(state)) result.action = 'play';
+                        }
                         inspect(nestedValue, depth + 1);
                     });
                 }
@@ -13062,24 +13072,31 @@
                 if (data && typeof data === 'object') {
                     var eventName = String(data.type || data.event || data.name || '').toLowerCase();
                     if (/ended|completed|finished/.test(eventName)) result.ended = true;
+                    if (/^(pause|paused|playbackpaused)$/.test(eventName)) result.action = 'pause';
+                    else if (/^(play|playing|resume|resumed|playbackplaying)$/.test(eventName)) result.action = 'play';
                 }
                 return result;
             }
 
             window.addEventListener('message', function (event) {
-                if (!playerEpisodePlayback) return;
                 var iframe = document.querySelector('#player-embed-container iframe');
                 if (!iframe || event.source !== iframe.contentWindow) return;
                 var playbackMessage = readEpisodePlaybackMessage(event.data);
                 if (!playbackMessage) return;
-                if (playbackMessage.currentTime !== null && playbackMessage.currentTime >= 0) {
+                if (playerEpisodePlayback && playbackMessage.currentTime !== null && playbackMessage.currentTime >= 0) {
                     playerEpisodePlayback.reportedCurrentTime = playbackMessage.currentTime;
                     playerEpisodePlayback.hasReportedCurrentTime = true;
                 }
-                if (playbackMessage.duration !== null && playbackMessage.duration > 0) {
+                if (playerEpisodePlayback && playbackMessage.duration !== null && playbackMessage.duration > 0) {
                     playerEpisodePlayback.duration = playbackMessage.duration;
                 }
-                if (playbackMessage.ended) window.skipToNextPlayerEpisode();
+                if (playbackMessage.ended && playerEpisodePlayback) window.skipToNextPlayerEpisode();
+                if (playbackMessage.action && watchPartyChannel && Date.now() >= watchPartySuppressUntil) {
+                    sendWatchPartyEvent('watch-party-playback', {
+                        action: playbackMessage.action,
+                        currentTime: playbackMessage.currentTime === null ? null : playbackMessage.currentTime
+                    });
+                }
             });
 
             var playerRemoteChannel = null;
@@ -13152,6 +13169,35 @@
                 });
             }
 
+            function sendWatchPartyFrameCommand(action, currentTime) {
+                var iframe = document.querySelector('#player-embed-container iframe');
+                if (!iframe || !iframe.contentWindow) return false;
+                var messages = [];
+                if (action === 'pause' || action === 'play') {
+                    var command = action;
+                    messages.push(
+                        { event: 'command', func: command === 'pause' ? 'pauseVideo' : 'playVideo', args: [] },
+                        { method: command },
+                        { type: command },
+                        { action: command }
+                    );
+                }
+                if (action === 'seek' && typeof currentTime === 'number' && isFinite(currentTime) && currentTime >= 0) {
+                    messages.push({ event: 'command', func: 'seekTo', args: [currentTime, true] });
+                    messages.push({ method: 'setCurrentTime', value: currentTime });
+                    messages.push({ type: 'seek', currentTime: currentTime });
+                }
+                messages.forEach(function (message) {
+                    try {
+                        iframe.contentWindow.postMessage(message, '*');
+                        iframe.contentWindow.postMessage(JSON.stringify(message), '*');
+                    } catch (error) {
+                        console.warn('Le lecteur intégré a refusé la commande de synchronisation.', error);
+                    }
+                });
+                return true;
+            }
+
             function bindWatchPartyVideo() {
                 var iframe = document.querySelector('#player-embed-container iframe');
                 if (iframe && watchPartyWatchedFrames.indexOf(iframe) === -1) {
@@ -13174,7 +13220,12 @@
             function applyWatchPartyPlayback(payload, attempt) {
                 var video = getWatchPartyVideo();
                 if (!video) {
-                    if (attempt < 20) setTimeout(function () { applyWatchPartyPlayback(payload, attempt + 1); }, 500);
+                    var commandSent = sendWatchPartyFrameCommand(payload.action, payload.currentTime);
+                    if (!commandSent && attempt < 20) {
+                        setTimeout(function () { applyWatchPartyPlayback(payload, attempt + 1); }, 500);
+                    } else if (commandSent && attempt === 0) {
+                        setWatchPartyStatus('Commande envoyée au lecteur. La synchronisation dépend des commandes acceptées par ce lecteur.');
+                    }
                     return;
                 }
                 watchPartySuppressUntil = Date.now() + 1200;
