@@ -9087,6 +9087,7 @@
                 <button class="fp-tab" id="tab-sagas-btn" onclick="fpTab('sagas',this)">🎭 Sagas</button>
                 <button class="fp-tab" id="tab-cats-btn" onclick="fpTab('cats',this)">🏷️ Catégories</button>
                 <button class="fp-tab" id="tab-readers-btn" onclick="fpTab('readers',this)">▶️ Lecteurs</button>
+                <button class="fp-tab" id="tab-features-btn" onclick="fpTab('features',this)">🎛️ Fonctionnalités</button>
                 <button class="fp-tab" id="tab-themes-btn" onclick="fpTab('themes',this)">🎨 Thèmes</button>
                 <button class="fp-tab" id="tab-suggestions-btn" onclick="fpTab('suggestions',this)">💡
                     Suggestions</button>
@@ -9438,6 +9439,30 @@
                     </div>
                     <p style="color:rgba(255,255,255,.38);font-size:.78rem;line-height:1.5;margin:0 0 12px;">Utilise <code>{id}</code> pour l’identifiant TMDB, <code>{season}</code> et <code>{episode}</code> pour les séries, et <code>{lang}</code> pour la langue (VF).</p>
                     <button class="btn-fp-action" type="button" onclick="addPlayerSource()">Ajouter le lecteur</button>
+                </div>
+            </div>
+
+            <!-- ── FONCTIONNALITÉS ── -->
+            <div class="fp-section" id="fp-features">
+                <p style="color:rgba(255,255,255,.55);font-size:.86rem;line-height:1.6;margin-bottom:16px;">
+                    Active ou désactive ces options pour tous les visiteurs. Les changements sont enregistrés et appliqués sans rechargement.
+                </p>
+                <p id="player-features-status" role="status" aria-live="polite" style="color:rgba(255,255,255,.55);font-size:.84rem;min-height:22px;margin-bottom:14px;">Chargement des réglages…</p>
+                <div style="display:grid;gap:12px;max-width:680px;">
+                    <label style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;border:1px solid rgba(184,224,247,.14);border-radius:12px;background:rgba(255,255,255,.035);cursor:pointer;">
+                        <span>
+                            <strong style="display:block;color:#fff;">📱 Télécommande</strong>
+                            <span style="display:block;margin-top:4px;color:rgba(255,255,255,.5);font-size:.8rem;">Autoriser l’appairage et le contrôle du lecteur avec un autre appareil.</span>
+                        </span>
+                        <input id="feature-toggle-remote" type="checkbox" disabled onchange="setPlayerFeatureEnabled('remoteControl', this.checked)" aria-label="Activer la télécommande" style="width:22px;height:22px;accent-color:var(--aurora1);flex-shrink:0;cursor:pointer;">
+                    </label>
+                    <label style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;border:1px solid rgba(184,224,247,.14);border-radius:12px;background:rgba(255,255,255,.035);cursor:pointer;">
+                        <span>
+                            <strong style="display:block;color:#fff;">👥 Regarder ensemble</strong>
+                            <span style="display:block;margin-top:4px;color:rgba(255,255,255,.5);font-size:.8rem;">Autoriser les salons avec code et la synchronisation du visionnage.</span>
+                        </span>
+                        <input id="feature-toggle-watch-party" type="checkbox" disabled onchange="setPlayerFeatureEnabled('watchParty', this.checked)" aria-label="Activer Regarder ensemble" style="width:22px;height:22px;accent-color:var(--aurora1);flex-shrink:0;cursor:pointer;">
+                    </label>
                 </div>
             </div>
 
@@ -10585,8 +10610,8 @@
                 </div>
                 <div class="player-tools">
                     <button class="player-list-btn" id="player-list-btn" hidden>＋&nbsp; Ma liste</button>
-                    <button class="player-list-btn" type="button" onclick="openWatchPartyPanel()">👥&nbsp; Regarder ensemble</button>
-                    <button class="player-list-btn" id="player-remote-open" type="button" onclick="openPlayerRemote()">📱&nbsp; Télécommande</button>
+                    <button class="player-list-btn" id="player-watch-party-open" type="button" onclick="openWatchPartyPanel()" hidden>👥&nbsp; Regarder ensemble</button>
+                    <button class="player-list-btn" id="player-remote-open" type="button" onclick="openPlayerRemote()" hidden>📱&nbsp; Télécommande</button>
                     <label class="player-source-label" for="player-source-selector">Lecteur</label>
                     <select id="player-source-selector" onchange="changePlayerSource()" aria-label="Choisir un lecteur">
                         <option value="zenix">Lecteur 1</option>
@@ -13113,6 +13138,146 @@
             var watchPartyWatchedFrames = [];
             var watchPartySuppressUntil = 0;
             var watchPartyLastSeekSent = 0;
+            var PLAYER_FEATURES_KEY = 'player_features';
+            var playerFeatureFlags = { remoteControl: true, watchParty: true };
+            var playerFeatureChannel = null;
+            var playerFeaturesReady = false;
+
+            function applyPlayerFeatureFlags(flags) {
+                playerFeatureFlags.remoteControl = flags.remoteControl !== false;
+                playerFeatureFlags.watchParty = flags.watchParty !== false;
+                var remoteButton = document.getElementById('player-remote-open');
+                var watchPartyButton = document.getElementById('player-watch-party-open');
+                if (remoteButton) remoteButton.hidden = !playerFeatureFlags.remoteControl;
+                if (watchPartyButton) watchPartyButton.hidden = !playerFeatureFlags.watchParty;
+
+                var remoteToggle = document.getElementById('feature-toggle-remote');
+                var watchPartyToggle = document.getElementById('feature-toggle-watch-party');
+                if (remoteToggle) {
+                    remoteToggle.checked = playerFeatureFlags.remoteControl;
+                    remoteToggle.disabled = !playerFeaturesReady;
+                }
+                if (watchPartyToggle) {
+                    watchPartyToggle.checked = playerFeatureFlags.watchParty;
+                    watchPartyToggle.disabled = !playerFeaturesReady;
+                }
+
+                if (!playerFeatureFlags.remoteControl) {
+                    if (typeof endPlayerRemote === 'function' && playerRemoteChannel) endPlayerRemote();
+                    var remotePanel = document.getElementById('player-remote-panel');
+                    if (remotePanel) remotePanel.hidden = true;
+                    if (window.PENGU_INITIAL_ROUTE === 'telecommande') {
+                        remotePageConnected = false;
+                        setRemotePageStatus('La télécommande est désactivée par l’administrateur.', false);
+                        if (remotePageChannel && window.sb) window.sb.removeChannel(remotePageChannel);
+                        remotePageChannel = null;
+                    }
+                }
+                if (!playerFeatureFlags.watchParty) {
+                    if (watchPartyChannel && window.sb) window.sb.removeChannel(watchPartyChannel);
+                    watchPartyChannel = null;
+                    watchPartyRoom = '';
+                    watchPartyLastContent = null;
+                    var partyPanel = document.getElementById('watch-party-panel');
+                    if (partyPanel) partyPanel.hidden = true;
+                }
+            }
+
+            function parsePlayerFeatureFlags(value) {
+                var parsed = value;
+                if (typeof parsed === 'string') {
+                    try { parsed = JSON.parse(parsed); } catch (error) {
+                        return { remoteControl: true, watchParty: true };
+                    }
+                }
+                return {
+                    remoteControl: !parsed || parsed.remoteControl !== false,
+                    watchParty: !parsed || parsed.watchParty !== false
+                };
+            }
+
+            function loadPlayerFeatureFlags() {
+                return window.sb.from('settings').select('value').eq('key', PLAYER_FEATURES_KEY).maybeSingle()
+                    .then(function (result) {
+                        if (result.error) throw result.error;
+                        applyPlayerFeatureFlags(parsePlayerFeatureFlags(result.data && result.data.value));
+                        playerFeaturesReady = true;
+                        applyPlayerFeatureFlags(playerFeatureFlags);
+                        var status = document.getElementById('player-features-status');
+                        if (status) status.textContent = 'Réglages chargés.';
+                    })
+                    .catch(function (error) {
+                        console.warn('Impossible de charger les options du lecteur.', error);
+                        playerFeaturesReady = true;
+                        applyPlayerFeatureFlags(playerFeatureFlags);
+                        var status = document.getElementById('player-features-status');
+                        if (status) status.textContent = 'Impossible de charger les réglages. Les options restent activées par défaut.';
+                    });
+            }
+
+            window.setPlayerFeatureEnabled = function (feature, enabled) {
+                if (['remoteControl', 'watchParty'].indexOf(feature) === -1 || !playerFeaturesReady) return;
+                var role = ROLES[currentRole] || ROLES.user;
+                if (role.level < 3) {
+                    toast('🚫 Accès refusé.', true);
+                    applyPlayerFeatureFlags(playerFeatureFlags);
+                    return;
+                }
+                var previousFlags = {
+                    remoteControl: playerFeatureFlags.remoteControl,
+                    watchParty: playerFeatureFlags.watchParty
+                };
+                var nextFlags = {
+                    remoteControl: playerFeatureFlags.remoteControl,
+                    watchParty: playerFeatureFlags.watchParty
+                };
+                nextFlags[feature] = enabled === true;
+                var status = document.getElementById('player-features-status');
+                if (status) status.textContent = 'Enregistrement des réglages…';
+                var remoteToggle = document.getElementById('feature-toggle-remote');
+                var watchPartyToggle = document.getElementById('feature-toggle-watch-party');
+                if (remoteToggle) remoteToggle.disabled = true;
+                if (watchPartyToggle) watchPartyToggle.disabled = true;
+
+                window.sb.from('settings').upsert({
+                    key: PLAYER_FEATURES_KEY,
+                    value: JSON.stringify(nextFlags)
+                }, { onConflict: 'key' }).then(function (result) {
+                    if (result.error) throw result.error;
+                    applyPlayerFeatureFlags(nextFlags);
+                    if (playerFeatureChannel) {
+                        playerFeatureChannel.send({
+                            type: 'broadcast',
+                            event: 'player-feature-flags',
+                            payload: nextFlags
+                        }).catch(function (error) {
+                            console.warn('Impossible de notifier les visiteurs des options mises à jour.', error);
+                        });
+                    }
+                    if (status) status.textContent = 'Réglages enregistrés et appliqués pour tous les visiteurs.';
+                }).catch(function (error) {
+                    console.error('Impossible d’enregistrer les options du lecteur.', error);
+                    if (status) status.textContent = 'Erreur : les réglages n’ont pas pu être enregistrés.';
+                    toast('Impossible d’enregistrer les réglages.', true);
+                    playerFeatureFlags = previousFlags;
+                    applyPlayerFeatureFlags(previousFlags);
+                });
+            };
+
+            playerFeatureChannel = window.sb.channel('pengu-player-feature-flags', {
+                config: { broadcast: { self: false } }
+            });
+            playerFeatureChannel.on('broadcast', { event: 'player-feature-flags' }, function (message) {
+                var flags = message.payload;
+                if (!flags || typeof flags !== 'object') return;
+                applyPlayerFeatureFlags(parsePlayerFeatureFlags(flags));
+            });
+            playerFeatureChannel.subscribe(function (status) {
+                if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                    console.warn('Le canal de mise à jour des options du lecteur est indisponible.');
+                }
+            });
+            loadPlayerFeatureFlags();
 
             function setWatchPartyStatus(message) {
                 var status = document.getElementById('watch-party-status');
@@ -13246,6 +13411,10 @@
             }
 
             window.openWatchPartyPanel = function () {
+                if (!playerFeatureFlags.watchParty) {
+                    toast('La fonction « Regarder ensemble » est désactivée.', true);
+                    return;
+                }
                 var panel = document.getElementById('watch-party-panel');
                 if (panel) panel.hidden = false;
                 var code = document.getElementById('watch-party-code');
@@ -13262,6 +13431,10 @@
             };
 
             function connectWatchParty(room, isNewRoom) {
+                if (!playerFeatureFlags.watchParty) {
+                    setWatchPartyStatus('La fonction « Regarder ensemble » est désactivée par l’administrateur.');
+                    return;
+                }
                 if (!window.sb) {
                     setWatchPartyStatus('La connexion temps réel est indisponible. Recharge la page et réessaie.');
                     return;
@@ -13333,6 +13506,10 @@
             }
 
             window.createWatchParty = function () {
+                if (!playerFeatureFlags.watchParty) {
+                    setWatchPartyStatus('La fonction « Regarder ensemble » est désactivée par l’administrateur.');
+                    return;
+                }
                 var alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
                 var random = new Uint8Array(8);
                 window.crypto.getRandomValues(random);
@@ -13343,6 +13520,10 @@
             };
 
             window.joinWatchParty = function () {
+                if (!playerFeatureFlags.watchParty) {
+                    setWatchPartyStatus('La fonction « Regarder ensemble » est désactivée par l’administrateur.');
+                    return;
+                }
                 var input = document.getElementById('watch-party-code-input');
                 var room = String(input && input.value || '').trim().toUpperCase();
                 if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(room)) {
@@ -13474,6 +13655,10 @@
             }
 
             window.openPlayerRemote = function () {
+                if (!playerFeatureFlags.remoteControl) {
+                    toast('La télécommande est désactivée.', true);
+                    return;
+                }
                 var panel = document.getElementById('player-remote-panel');
                 if (!panel) return;
                 panel.hidden = false;
@@ -13548,6 +13733,7 @@
             };
 
             function handlePlayerRemoteCommand(command) {
+                if (!playerFeatureFlags.remoteControl) return;
                 if (!command || typeof command.type !== 'string') return;
                 if (command.type === 'previous' || command.type === 'next') {
                     window.navigatePlayerEpisode(command.type === 'next' ? 1 : -1);
@@ -13612,6 +13798,10 @@
             }
 
             function sendRemoteCommand(command) {
+                if (!playerFeatureFlags.remoteControl) {
+                    setRemotePageStatus('La télécommande est désactivée par l’administrateur.', false);
+                    return;
+                }
                 if (!remotePageChannel || !remotePageConnected) {
                     setRemotePageStatus('Télécommande déconnectée. Reconnecte-toi en scannant le QR.', false);
                     return;
@@ -13628,6 +13818,10 @@
 
             function initializeRemoteControlPage() {
                 if (window.PENGU_INITIAL_ROUTE !== 'telecommande') return;
+                if (!playerFeatureFlags.remoteControl) {
+                    setRemotePageStatus('La télécommande est désactivée par l’administrateur.', false);
+                    return;
+                }
                 var room = (window.location.hash || '').replace(/^#telecommande\/?/, '').split('/')[0];
                 if (!/^[a-f0-9]{32}$/i.test(room)) {
                     setRemotePageStatus('QR code invalide ou incomplet. Scanne à nouveau le code affiché sur l’écran.', false);
