@@ -10660,7 +10660,7 @@
                 <div class="player-tools">
                     <button class="player-list-btn" id="player-list-btn" hidden>＋&nbsp; Ma liste</button>
                     <button class="player-list-btn" id="player-watch-party-open" type="button" onclick="openWatchPartyPanel()" hidden>👥&nbsp; Regarder ensemble</button>
-                    <button class="player-list-btn" id="watch-party-share-start" type="button" onclick="startWatchPartyScreenShare()" hidden>🖥️&nbsp; Partager mon écran</button>
+                    <button class="player-list-btn" id="watch-party-share-start" type="button" onclick="startWatchPartyScreenShare()" hidden>🖥️&nbsp; Partager PenguStream</button>
                     <button class="player-list-btn" id="watch-party-share-stop" type="button" onclick="stopWatchPartyScreenShare()" hidden>⏹️&nbsp; Arrêter le partage</button>
                     <button class="player-list-btn" id="player-remote-open" type="button" onclick="openPlayerRemote()" hidden>📱&nbsp; Télécommande</button>
                     <label class="player-source-label" for="player-source-selector">Lecteur</label>
@@ -10697,7 +10697,7 @@
         <div class="watch-party-panel" id="watch-party-panel" hidden>
             <section class="watch-party-card" role="dialog" aria-modal="true" aria-labelledby="watch-party-title">
                 <h2 id="watch-party-title">👥 Regarder ensemble</h2>
-                <p>Crée un salon et partage son code, ou rejoins celui d’un ami. Le créateur partage son écran ; jusqu’à 4 personnes peuvent regarder ensemble.</p>
+                <p>Crée un salon et partage son code, ou rejoins celui d’un ami. Le créateur partage l’onglet PenguStream ; jusqu’à 4 personnes peuvent regarder ensemble.</p>
                 <div class="watch-party-actions">
                     <button type="button" onclick="createWatchParty()">Créer un salon</button>
                     <input id="watch-party-code-input" type="text" maxlength="8" autocomplete="off" placeholder="CODE DU SALON" aria-label="Code du salon">
@@ -10706,14 +10706,14 @@
                 <div class="watch-party-code" id="watch-party-code" hidden></div>
                 <p class="watch-party-status" id="watch-party-status" role="status" aria-live="polite"></p>
                 <div class="watch-party-actions">
-                    <button id="watch-party-share-start-panel" type="button" onclick="startWatchPartyScreenShare()" hidden>🖥️ Partager mon écran</button>
+                    <button id="watch-party-share-start-panel" type="button" onclick="startWatchPartyScreenShare()" hidden>🖥️ Partager PenguStream</button>
                     <button id="watch-party-share-stop-panel" type="button" onclick="stopWatchPartyScreenShare()" hidden>⏹️ Arrêter le partage</button>
                 </div>
                 <div class="watch-party-actions">
                     <button type="button" onclick="leaveWatchParty()">Quitter le salon</button>
                     <button type="button" onclick="closeWatchPartyPanel()">Fermer</button>
                 </div>
-                <p>Choisis l’écran, la fenêtre ou l’onglet à partager dans la fenêtre du navigateur. Le son dépend des options proposées par le navigateur ; le volume de chaque spectateur reste indépendant.</p>
+                <p>Choisis l’onglet PenguStream dans la fenêtre du navigateur. Les fenêtres, les autres onglets et l’audio système sont refusés ; seul le son de l’onglet PenguStream peut être partagé.</p>
             </section>
         </div>
     </div>
@@ -13190,7 +13190,9 @@
             var watchPartyScreenConnections = Object.create(null);
             var watchPartyPendingIce = Object.create(null);
             var watchPartyKnownPeers = Object.create(null);
+            var watchPartyReconnectAttempts = Object.create(null);
             var watchPartyHeartbeatTimer = null;
+            var watchPartyBufferTimer = null;
             var PLAYER_FEATURES_KEY = 'player_features';
             var playerFeatureFlags = { remoteControl: true, watchParty: true };
             var playerFeatureChannel = null;
@@ -13379,6 +13381,10 @@
                 var video = document.getElementById('watch-party-screen-video');
                 var container = document.getElementById('player-embed-container');
                 var status = document.getElementById('watch-party-screen-status');
+                if (watchPartyBufferTimer) {
+                    clearTimeout(watchPartyBufferTimer);
+                    watchPartyBufferTimer = null;
+                }
                 if (video) {
                     video.pause();
                     video.srcObject = null;
@@ -13396,6 +13402,10 @@
                 var video = document.getElementById('watch-party-screen-video');
                 var container = document.getElementById('player-embed-container');
                 if (!view || !video || !container) return;
+                if (watchPartyBufferTimer) {
+                    clearTimeout(watchPartyBufferTimer);
+                    watchPartyBufferTimer = null;
+                }
                 video.srcObject = stream;
                 var status = document.getElementById('watch-party-screen-status');
                 if (status) {
@@ -13404,18 +13414,26 @@
                 }
                 video.muted = true;
                 video.onplaying = function () {
+                    if (watchPartyBufferTimer) {
+                        clearTimeout(watchPartyBufferTimer);
+                        watchPartyBufferTimer = null;
+                    }
                     if (!status) return;
-                    status.textContent = 'Clique sur l’icône du son pour l’activer. Ton volume reste indépendant.';
+                    status.textContent = 'Partage connecté. Ton volume reste indépendant.';
                     status.hidden = false;
                     setTimeout(function () {
-                        if (video.srcObject === stream && !video.paused) status.hidden = true;
+                        if (video.srcObject === stream && !video.paused && video.readyState >= 3) status.hidden = true;
                     }, 5000);
                 };
                 video.onwaiting = function () {
-                    if (status) {
-                        status.textContent = 'Connexion vidéo instable…';
+                    if (!status || video.paused) return;
+                    if (watchPartyBufferTimer) clearTimeout(watchPartyBufferTimer);
+                    watchPartyBufferTimer = setTimeout(function () {
+                        watchPartyBufferTimer = null;
+                        if (video.srcObject !== stream || video.paused || video.readyState >= 3) return;
+                        status.textContent = 'Le flux ralentit temporairement. Tentative de reprise…';
                         status.hidden = false;
-                    }
+                    }, 2500);
                 };
                 view.hidden = false;
                 container.hidden = true;
@@ -13446,6 +13464,22 @@
                 });
             }
 
+            function optimizeWatchPartySender(sender) {
+                if (!sender || !sender.track || typeof sender.getParameters !== 'function' ||
+                    typeof sender.setParameters !== 'function') return;
+                try {
+                    var parameters = sender.getParameters();
+                    if (!parameters.encodings || !parameters.encodings.length) return;
+                    parameters.encodings[0].maxBitrate = sender.track.kind === 'video' ? 700000 : 64000;
+                    if (sender.track.kind === 'video') parameters.encodings[0].maxFramerate = 12;
+                    sender.setParameters(parameters).catch(function (error) {
+                        console.warn('Impossible de limiter le débit du partage pour ce participant.', error);
+                    });
+                } catch (error) {
+                    console.warn('Impossible de régler le débit du partage pour ce participant.', error);
+                }
+            }
+
             function createWatchPartyPeer(peerId) {
                 if (watchPartyScreenConnections[peerId]) return watchPartyScreenConnections[peerId];
                 var connection = new RTCPeerConnection({
@@ -13470,17 +13504,35 @@
                     }
                 };
                 connection.onconnectionstatechange = function () {
+                    if (connection.connectionState === 'connected') {
+                        delete watchPartyReconnectAttempts[peerId];
+                    }
                     if (connection.connectionState === 'failed' || connection.connectionState === 'closed') {
                         delete watchPartyScreenConnections[peerId];
                         delete watchPartyPendingIce[peerId];
                         if (!watchPartyIsHost && peerId === watchPartyHostId) {
                             clearWatchPartyRemoteScreen('Connexion vidéo interrompue. Vérifie ton réseau puis rejoins le salon à nouveau.');
+                        } else if (connection.connectionState === 'failed' && watchPartyIsHost &&
+                            watchPartyScreenStream && watchPartyKnownPeers[peerId]) {
+                            var attempts = watchPartyReconnectAttempts[peerId] || 0;
+                            if (attempts < 2) {
+                                watchPartyReconnectAttempts[peerId] = attempts + 1;
+                                setWatchPartyStatus('Connexion instable : nouvelle tentative de connexion (' + (attempts + 1) + '/2)…');
+                                setTimeout(function () {
+                                    if (watchPartyScreenStream && watchPartyKnownPeers[peerId] &&
+                                        !watchPartyScreenConnections[peerId]) {
+                                        createWatchPartyScreenOffer(peerId);
+                                    }
+                                }, 1500 * (attempts + 1));
+                            } else {
+                                setWatchPartyStatus('Connexion impossible avec un participant. Vérifiez vos réseaux puis réessayez.');
+                            }
                         }
                     }
                 };
                 if (watchPartyIsHost && watchPartyScreenStream) {
                     watchPartyScreenStream.getTracks().forEach(function (track) {
-                        connection.addTrack(track, watchPartyScreenStream);
+                        optimizeWatchPartySender(connection.addTrack(track, watchPartyScreenStream));
                     });
                 }
                 return connection;
@@ -13561,41 +13613,81 @@
                 });
                 watchPartyScreenConnections = Object.create(null);
                 watchPartyPendingIce = Object.create(null);
+                watchPartyReconnectAttempts = Object.create(null);
             }
 
             window.startWatchPartyScreenShare = async function () {
                 if (!watchPartyChannel || !watchPartyIsHost || !playerFeatureFlags.watchParty) {
-                    setWatchPartyStatus('Seul le créateur d’un salon actif peut partager son écran.');
+                    setWatchPartyStatus('Seul le créateur d’un salon actif peut partager PenguStream.');
                     return;
                 }
                 if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-                    setWatchPartyStatus('Le partage d’écran nécessite un navigateur compatible et une connexion HTTPS.');
+                    setWatchPartyStatus('Le partage de l’onglet PenguStream nécessite un navigateur compatible et une connexion HTTPS.');
                     return;
                 }
+                var stream = null;
                 try {
-                    var stream = await navigator.mediaDevices.getDisplayMedia({
-                        video: { frameRate: { ideal: 15, max: 30 } },
-                        audio: true
+                    var topMediaDevices = window.top.navigator.mediaDevices;
+                    if (!topMediaDevices || typeof topMediaDevices.setCaptureHandleConfig !== 'function') {
+                        throw new Error('Ce navigateur ne permet pas de vérifier que seul PenguStream est partagé.');
+                    }
+                    topMediaDevices.setCaptureHandleConfig({
+                        handle: 'pengustream-watch-party',
+                        exposeOrigin: true,
+                        permittedOrigins: [window.location.origin]
                     });
+                    stream = await navigator.mediaDevices.getDisplayMedia({
+                        video: {
+                            displaySurface: 'browser',
+                            width: { max: 1280 },
+                            height: { max: 720 },
+                            frameRate: { ideal: 12, max: 15 }
+                        },
+                        audio: true,
+                        preferCurrentTab: true,
+                        selfBrowserSurface: 'include',
+                        systemAudio: 'exclude',
+                        windowAudio: 'exclude',
+                        surfaceSwitching: 'exclude',
+                        monitorTypeSurfaces: 'exclude'
+                    });
+                    var videoTrack = stream.getVideoTracks()[0];
+                    var displaySurface = videoTrack && videoTrack.getSettings().displaySurface;
+                    var captureHandle = videoTrack && typeof videoTrack.getCaptureHandle === 'function'
+                        ? videoTrack.getCaptureHandle()
+                        : null;
+                    if (displaySurface !== 'browser' || !captureHandle ||
+                        captureHandle.handle !== 'pengustream-watch-party' ||
+                        captureHandle.origin !== window.location.origin) {
+                        stream.getTracks().forEach(function (track) { track.stop(); });
+                        stream = null;
+                        setWatchPartyStatus('Partage refusé : sélectionne l’onglet PenguStream. Aucun autre onglet, fenêtre ou écran n’est transmis.');
+                        return;
+                    }
                     if (!watchPartyChannel || !watchPartyIsHost || !playerFeatureFlags.watchParty) {
                         stream.getTracks().forEach(function (track) { track.stop(); });
+                        stream = null;
                         return;
                     }
                     watchPartyScreenStream = stream;
                     stream.getVideoTracks().forEach(function (track) {
+                        track.contentHint = 'motion';
                         track.addEventListener('ended', window.stopWatchPartyScreenShare, { once: true });
                     });
                     sendWatchPartyEvent('watch-party-screen-started', { hostId: watchPartyClientId });
                     Object.keys(watchPartyKnownPeers).forEach(createWatchPartyScreenOffer);
-                    setWatchPartyStatus('Écran partagé. Choisis l’onglet du lecteur et active le partage audio si le navigateur le propose.');
+                    setWatchPartyStatus('Seul l’onglet PenguStream est partagé. L’audio système et les autres fenêtres restent privés.');
                     refreshWatchPartyControls();
                     document.getElementById('watch-party-panel').hidden = true;
                 } catch (error) {
+                    if (stream) {
+                        stream.getTracks().forEach(function (track) { track.stop(); });
+                    }
                     if (error.name === 'NotAllowedError') {
-                        setWatchPartyStatus('Partage annulé. Autorise le partage d’écran dans la fenêtre du navigateur.');
+                        setWatchPartyStatus('Partage annulé. Autorise le partage de l’onglet PenguStream dans la fenêtre du navigateur.');
                     } else {
-                        console.error('Impossible de démarrer le partage d’écran.', error);
-                        setWatchPartyStatus('Impossible de démarrer le partage d’écran : ' + (error.message || 'erreur inconnue'));
+                        console.error('Impossible de démarrer le partage de l’onglet PenguStream.', error);
+                        setWatchPartyStatus('Impossible de démarrer le partage de PenguStream : ' + (error.message || 'erreur inconnue'));
                     }
                 }
             };
@@ -13621,6 +13713,7 @@
                 Object.keys(watchPartyKnownPeers).forEach(function (knownPeerId) {
                     if (now - watchPartyKnownPeers[knownPeerId] > 20000) {
                         delete watchPartyKnownPeers[knownPeerId];
+                        delete watchPartyReconnectAttempts[knownPeerId];
                         if (watchPartyScreenConnections[knownPeerId]) {
                             watchPartyScreenConnections[knownPeerId].close();
                             delete watchPartyScreenConnections[knownPeerId];
@@ -13690,7 +13783,7 @@
                 watchPartyChannel.on('broadcast', { event: 'watch-party-screen-started' }, function (message) {
                     var payload = message.payload || {};
                     if (watchPartyIsHost || !watchPartyHostId || payload.hostId !== watchPartyHostId) return;
-                    setWatchPartyStatus('Le créateur partage son écran…');
+                    setWatchPartyStatus('Le créateur partage l’onglet PenguStream…');
                     sendWatchPartyEvent('watch-party-join', { clientId: watchPartyClientId });
                 });
                 watchPartyChannel.on('broadcast', { event: 'watch-party-screen-stopped' }, function (message) {
@@ -13706,6 +13799,7 @@
                     var payload = message.payload || {};
                     if (watchPartyIsHost && payload.clientId) {
                         delete watchPartyKnownPeers[payload.clientId];
+                        delete watchPartyReconnectAttempts[payload.clientId];
                         if (watchPartyScreenConnections[payload.clientId]) {
                             watchPartyScreenConnections[payload.clientId].close();
                             delete watchPartyScreenConnections[payload.clientId];
