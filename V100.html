@@ -4391,6 +4391,51 @@
             background: #000;
         }
 
+        #player-embed-container[hidden] {
+            display: none;
+        }
+
+        #watch-party-screen-view {
+            position: absolute;
+            z-index: 2;
+            inset: 0;
+            background: #000;
+        }
+
+        #watch-party-screen-view[hidden] {
+            display: none;
+        }
+
+        #watch-party-screen-video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background: #000;
+        }
+
+        #watch-party-screen-status {
+            position: absolute;
+            z-index: 1;
+            inset: auto 16px 16px;
+            margin: 0;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, .72);
+            color: #fff;
+            font-size: .82rem;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #watch-party-screen-status[hidden] {
+            display: none;
+        }
+
+        #watch-party-share-start[hidden],
+        #watch-party-share-stop[hidden] {
+            display: none;
+        }
+
         .player-loading-note {
             position: absolute;
             z-index: 1;
@@ -10586,6 +10631,10 @@
             </div>
             <div class="player-screen">
                 <div id="player-embed-container"></div>
+                <div id="watch-party-screen-view" hidden>
+                    <video id="watch-party-screen-video" autoplay playsinline controls></video>
+                    <p id="watch-party-screen-status">Connexion au partage d’écran…</p>
+                </div>
                 <div class="player-next-overlay" id="player-next-overlay" hidden role="status" aria-live="polite">
                     <img class="player-next-image" id="player-next-image" alt="" hidden>
                     <div class="player-next-content">
@@ -10611,6 +10660,8 @@
                 <div class="player-tools">
                     <button class="player-list-btn" id="player-list-btn" hidden>＋&nbsp; Ma liste</button>
                     <button class="player-list-btn" id="player-watch-party-open" type="button" onclick="openWatchPartyPanel()" hidden>👥&nbsp; Regarder ensemble</button>
+                    <button class="player-list-btn" id="watch-party-share-start" type="button" onclick="startWatchPartyScreenShare()" hidden>🖥️&nbsp; Partager mon écran</button>
+                    <button class="player-list-btn" id="watch-party-share-stop" type="button" onclick="stopWatchPartyScreenShare()" hidden>⏹️&nbsp; Arrêter le partage</button>
                     <button class="player-list-btn" id="player-remote-open" type="button" onclick="openPlayerRemote()" hidden>📱&nbsp; Télécommande</button>
                     <label class="player-source-label" for="player-source-selector">Lecteur</label>
                     <select id="player-source-selector" onchange="changePlayerSource()" aria-label="Choisir un lecteur">
@@ -10646,7 +10697,7 @@
         <div class="watch-party-panel" id="watch-party-panel" hidden>
             <section class="watch-party-card" role="dialog" aria-modal="true" aria-labelledby="watch-party-title">
                 <h2 id="watch-party-title">👥 Regarder ensemble</h2>
-                <p>Crée un salon et partage son code, ou rejoins le salon d’un ami. Le nombre de participants n’est pas limité.</p>
+                <p>Crée un salon et partage son code, ou rejoins celui d’un ami. Le créateur partage son écran ; jusqu’à 4 personnes peuvent regarder ensemble.</p>
                 <div class="watch-party-actions">
                     <button type="button" onclick="createWatchParty()">Créer un salon</button>
                     <input id="watch-party-code-input" type="text" maxlength="8" autocomplete="off" placeholder="CODE DU SALON" aria-label="Code du salon">
@@ -10655,10 +10706,14 @@
                 <div class="watch-party-code" id="watch-party-code" hidden></div>
                 <p class="watch-party-status" id="watch-party-status" role="status" aria-live="polite"></p>
                 <div class="watch-party-actions">
+                    <button id="watch-party-share-start-panel" type="button" onclick="startWatchPartyScreenShare()" hidden>🖥️ Partager mon écran</button>
+                    <button id="watch-party-share-stop-panel" type="button" onclick="stopWatchPartyScreenShare()" hidden>⏹️ Arrêter le partage</button>
+                </div>
+                <div class="watch-party-actions">
                     <button type="button" onclick="leaveWatchParty()">Quitter le salon</button>
                     <button type="button" onclick="closeWatchPartyPanel()">Fermer</button>
                 </div>
-                <p>La synchronisation lecture/pause/position fonctionne si le lecteur autorise le contrôle vidéo. Le volume reste indépendant pour chacun.</p>
+                <p>Choisis l’écran, la fenêtre ou l’onglet à partager dans la fenêtre du navigateur. Le son dépend des options proposées par le navigateur ; le volume de chaque spectateur reste indépendant.</p>
             </section>
         </div>
     </div>
@@ -12931,7 +12986,7 @@
                     }
                     document.getElementById('player-embed-container').innerHTML = protectPlayerEmbed(processed);
                 }
-                if (watchPartyChannel && Date.now() >= watchPartySuppressUntil) {
+                if (watchPartyChannel && watchPartyIsHost) {
                     var sourceSelector = document.getElementById('player-source-selector');
                     var sourceId = sourceSelector && sourceSelector.value;
                     if (sourceId && playerSources.some(function (source) { return source.id === sourceId; })) {
@@ -13116,12 +13171,6 @@
                     playerEpisodePlayback.duration = playbackMessage.duration;
                 }
                 if (playbackMessage.ended && playerEpisodePlayback) window.skipToNextPlayerEpisode();
-                if (playbackMessage.action && watchPartyChannel && Date.now() >= watchPartySuppressUntil) {
-                    sendWatchPartyEvent('watch-party-playback', {
-                        action: playbackMessage.action,
-                        currentTime: playbackMessage.currentTime === null ? null : playbackMessage.currentTime
-                    });
-                }
             });
 
             var playerRemoteChannel = null;
@@ -13134,10 +13183,14 @@
             var watchPartyChannel = null;
             var watchPartyRoom = '';
             var watchPartyLastContent = null;
-            var watchPartyWatchedVideos = [];
-            var watchPartyWatchedFrames = [];
-            var watchPartySuppressUntil = 0;
-            var watchPartyLastSeekSent = 0;
+            var watchPartyClientId = '';
+            var watchPartyHostId = '';
+            var watchPartyIsHost = false;
+            var watchPartyScreenStream = null;
+            var watchPartyScreenConnections = Object.create(null);
+            var watchPartyPendingIce = Object.create(null);
+            var watchPartyKnownPeers = Object.create(null);
+            var watchPartyHeartbeatTimer = null;
             var PLAYER_FEATURES_KEY = 'player_features';
             var playerFeatureFlags = { remoteControl: true, watchParty: true };
             var playerFeatureChannel = null;
@@ -13174,10 +13227,7 @@
                     }
                 }
                 if (!playerFeatureFlags.watchParty) {
-                    if (watchPartyChannel && window.sb) window.sb.removeChannel(watchPartyChannel);
-                    watchPartyChannel = null;
-                    watchPartyRoom = '';
-                    watchPartyLastContent = null;
+                    if (watchPartyChannel && window.leaveWatchParty) window.leaveWatchParty();
                     var partyPanel = document.getElementById('watch-party-panel');
                     if (partyPanel) partyPanel.hidden = true;
                 }
@@ -13286,7 +13336,7 @@
 
             function sendWatchPartyEvent(event, payload) {
                 if (!watchPartyChannel) return;
-                watchPartyChannel.send({
+                return watchPartyChannel.send({
                     type: 'broadcast',
                     event: event,
                     payload: payload
@@ -13296,118 +13346,404 @@
                 });
             }
 
-            function getWatchPartyVideo() {
-                return getControllablePlayerVideo();
-            }
-
             function broadcastWatchPartyContent(embedCode, title, cat, access) {
-                if (!watchPartyChannel || Date.now() < watchPartySuppressUntil ||
-                    typeof embedCode !== 'string' || !embedCode.trim()) return;
-                if (embedCode.length > 5000) {
-                    setWatchPartyStatus('Ce lecteur est trop volumineux pour être partagé dans le salon.');
-                    return;
-                }
+                if (!watchPartyChannel || !watchPartyIsHost) return;
                 var safeTitle = String(title || 'Lecture').slice(0, 200);
-                var safeCat = String(cat || '').slice(0, 40);
-                var safeAccess = access === 'vip' ? 'vip' : 'free';
-                if (watchPartyLastContent &&
-                    watchPartyLastContent.embedCode === embedCode &&
-                    watchPartyLastContent.title === safeTitle &&
-                    watchPartyLastContent.cat === safeCat &&
-                    watchPartyLastContent.access === safeAccess) return;
-                watchPartyLastContent = {
-                    embedCode: embedCode,
-                    title: safeTitle,
-                    cat: safeCat,
-                    access: safeAccess,
-                    sourceId: document.getElementById('player-source-selector').value
+                watchPartyLastContent = { title: safeTitle };
+                sendWatchPartyEvent('watch-party-title', { title: safeTitle });
+            }
+
+            function newWatchPartyClientId() {
+                var bytes = new Uint8Array(12);
+                window.crypto.getRandomValues(bytes);
+                return Array.prototype.map.call(bytes, function (byte) {
+                    return byte.toString(16).padStart(2, '0');
+                }).join('');
+            }
+
+            function refreshWatchPartyControls() {
+                var canShare = playerFeatureFlags.watchParty && Boolean(watchPartyChannel && watchPartyIsHost);
+                var sharing = Boolean(watchPartyScreenStream);
+                ['watch-party-share-start', 'watch-party-share-start-panel'].forEach(function (id) {
+                    var button = document.getElementById(id);
+                    if (button) button.hidden = !canShare || sharing;
+                });
+                ['watch-party-share-stop', 'watch-party-share-stop-panel'].forEach(function (id) {
+                    var button = document.getElementById(id);
+                    if (button) button.hidden = !canShare || !sharing;
+                });
+            }
+
+            function clearWatchPartyRemoteScreen(message) {
+                var view = document.getElementById('watch-party-screen-view');
+                var video = document.getElementById('watch-party-screen-video');
+                var container = document.getElementById('player-embed-container');
+                var status = document.getElementById('watch-party-screen-status');
+                if (video) {
+                    video.pause();
+                    video.srcObject = null;
+                    video.onplaying = null;
+                    video.onwaiting = null;
+                }
+                if (view) view.hidden = true;
+                if (container) container.hidden = false;
+                if (status) status.hidden = false;
+                if (message) setWatchPartyStatus(message);
+            }
+
+            function showWatchPartyRemoteScreen(stream) {
+                var view = document.getElementById('watch-party-screen-view');
+                var video = document.getElementById('watch-party-screen-video');
+                var container = document.getElementById('player-embed-container');
+                if (!view || !video || !container) return;
+                video.srcObject = stream;
+                var status = document.getElementById('watch-party-screen-status');
+                if (status) {
+                    status.textContent = 'Connexion au partage d’écran…';
+                    status.hidden = false;
+                }
+                video.muted = true;
+                video.onplaying = function () {
+                    if (!status) return;
+                    status.textContent = 'Clique sur l’icône du son pour l’activer. Ton volume reste indépendant.';
+                    status.hidden = false;
+                    setTimeout(function () {
+                        if (video.srcObject === stream && !video.paused) status.hidden = true;
+                    }, 5000);
                 };
-                sendWatchPartyEvent('watch-party-content', watchPartyLastContent);
-                setTimeout(bindWatchPartyVideo, 500);
-            }
-
-            function broadcastWatchPartyPlayback(video, action) {
-                if (!watchPartyChannel || Date.now() < watchPartySuppressUntil) return;
-                sendWatchPartyEvent('watch-party-playback', {
-                    action: action,
-                    currentTime: Number(video.currentTime) || 0
-                });
-            }
-
-            function sendWatchPartyFrameCommand(action, currentTime) {
-                var iframe = document.querySelector('#player-embed-container iframe');
-                if (!iframe || !iframe.contentWindow) return false;
-                var messages = [];
-                if (action === 'pause' || action === 'play') {
-                    var command = action;
-                    messages.push(
-                        { event: 'command', func: command === 'pause' ? 'pauseVideo' : 'playVideo', args: [] },
-                        { method: command },
-                        { type: command },
-                        { action: command }
-                    );
-                }
-                if (action === 'seek' && typeof currentTime === 'number' && isFinite(currentTime) && currentTime >= 0) {
-                    messages.push({ event: 'command', func: 'seekTo', args: [currentTime, true] });
-                    messages.push({ method: 'setCurrentTime', value: currentTime });
-                    messages.push({ type: 'seek', currentTime: currentTime });
-                }
-                messages.forEach(function (message) {
-                    try {
-                        iframe.contentWindow.postMessage(message, '*');
-                        iframe.contentWindow.postMessage(JSON.stringify(message), '*');
-                    } catch (error) {
-                        console.warn('Le lecteur intégré a refusé la commande de synchronisation.', error);
+                video.onwaiting = function () {
+                    if (status) {
+                        status.textContent = 'Connexion vidéo instable…';
+                        status.hidden = false;
                     }
+                };
+                view.hidden = false;
+                container.hidden = true;
+                document.getElementById('watch-party-panel').hidden = true;
+                video.play().catch(function (error) {
+                    console.warn('La lecture du partage d’écran nécessite une action du spectateur.', error);
+                    setWatchPartyStatus('Clique sur Lecture dans la vidéo partagée pour démarrer.');
                 });
-                return true;
             }
 
-            function bindWatchPartyVideo() {
-                var iframe = document.querySelector('#player-embed-container iframe');
-                if (iframe && watchPartyWatchedFrames.indexOf(iframe) === -1) {
-                    watchPartyWatchedFrames.push(iframe);
-                    iframe.addEventListener('load', bindWatchPartyVideo);
+            function sendWatchPartySignal(peerId, signal) {
+                var serializableSignal = {};
+                if (signal.description) {
+                    serializableSignal.description = {
+                        type: signal.description.type,
+                        sdp: signal.description.sdp
+                    };
                 }
-                var video = getWatchPartyVideo();
-                if (!video || watchPartyWatchedVideos.indexOf(video) !== -1) return;
-                watchPartyWatchedVideos.push(video);
-                video.addEventListener('play', function () { broadcastWatchPartyPlayback(video, 'play'); });
-                video.addEventListener('pause', function () { broadcastWatchPartyPlayback(video, 'pause'); });
-                video.addEventListener('seeking', function () {
-                    var now = Date.now();
-                    if (now - watchPartyLastSeekSent < 500) return;
-                    watchPartyLastSeekSent = now;
-                    broadcastWatchPartyPlayback(video, 'seek');
+                if (signal.candidate) {
+                    serializableSignal.candidate = typeof signal.candidate.toJSON === 'function'
+                        ? signal.candidate.toJSON()
+                        : signal.candidate;
+                }
+                sendWatchPartyEvent('watch-party-screen-signal', {
+                    from: watchPartyClientId,
+                    to: peerId,
+                    signal: serializableSignal
                 });
             }
 
-            function applyWatchPartyPlayback(payload, attempt) {
-                var video = getWatchPartyVideo();
-                if (!video) {
-                    var commandSent = sendWatchPartyFrameCommand(payload.action, payload.currentTime);
-                    if (!commandSent && attempt < 20) {
-                        setTimeout(function () { applyWatchPartyPlayback(payload, attempt + 1); }, 500);
-                    } else if (commandSent && attempt === 0) {
-                        setWatchPartyStatus('Commande envoyée au lecteur. La synchronisation dépend des commandes acceptées par ce lecteur.');
+            function createWatchPartyPeer(peerId) {
+                if (watchPartyScreenConnections[peerId]) return watchPartyScreenConnections[peerId];
+                var connection = new RTCPeerConnection({
+                    iceServers: [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun.cloudflare.com:3478' }
+                    ]
+                });
+                watchPartyScreenConnections[peerId] = connection;
+                connection.onicecandidate = function (event) {
+                    if (event.candidate) sendWatchPartySignal(peerId, { candidate: event.candidate });
+                };
+                connection.ontrack = function (event) {
+                    if (!watchPartyIsHost && peerId === watchPartyHostId) {
+                        var stream = event.streams && event.streams[0];
+                        if (!stream) {
+                            stream = new MediaStream();
+                            stream.addTrack(event.track);
+                        }
+                        showWatchPartyRemoteScreen(stream);
+                        setWatchPartyStatus('Partage d’écran reçu. Le volume se règle de ton côté.');
                     }
+                };
+                connection.onconnectionstatechange = function () {
+                    if (connection.connectionState === 'failed' || connection.connectionState === 'closed') {
+                        delete watchPartyScreenConnections[peerId];
+                        delete watchPartyPendingIce[peerId];
+                        if (!watchPartyIsHost && peerId === watchPartyHostId) {
+                            clearWatchPartyRemoteScreen('Connexion vidéo interrompue. Vérifie ton réseau puis rejoins le salon à nouveau.');
+                        }
+                    }
+                };
+                if (watchPartyIsHost && watchPartyScreenStream) {
+                    watchPartyScreenStream.getTracks().forEach(function (track) {
+                        connection.addTrack(track, watchPartyScreenStream);
+                    });
+                }
+                return connection;
+            }
+
+            function createWatchPartyScreenOffer(peerId) {
+                if (!watchPartyIsHost || !watchPartyScreenStream || !watchPartyKnownPeers[peerId]) return;
+                var connection = createWatchPartyPeer(peerId);
+                if (connection.signalingState !== 'stable' || connection.localDescription) return;
+                connection.createOffer()
+                    .then(function (offer) { return connection.setLocalDescription(offer); })
+                    .then(function () { sendWatchPartySignal(peerId, { description: connection.localDescription }); })
+                    .catch(function (error) {
+                        console.error('Impossible de créer le partage d’écran pour ce participant.', error);
+                        setWatchPartyStatus('Connexion vidéo impossible pour un participant.');
+                    });
+            }
+
+            function addWatchPartyIceCandidate(connection, candidate) {
+                if (connection.remoteDescription) {
+                    connection.addIceCandidate(new RTCIceCandidate(candidate)).catch(function (error) {
+                        console.warn('Candidat réseau du partage d’écran refusé.', error);
+                    });
+                } else {
+                    var peerId = Object.keys(watchPartyScreenConnections).find(function (id) {
+                        return watchPartyScreenConnections[id] === connection;
+                    });
+                    if (!peerId) return;
+                    if (!watchPartyPendingIce[peerId]) watchPartyPendingIce[peerId] = [];
+                    watchPartyPendingIce[peerId].push(candidate);
+                }
+            }
+
+            function flushWatchPartyIceCandidates(peerId, connection) {
+                var candidates = watchPartyPendingIce[peerId] || [];
+                watchPartyPendingIce[peerId] = [];
+                candidates.forEach(function (candidate) {
+                    connection.addIceCandidate(new RTCIceCandidate(candidate)).catch(function (error) {
+                        console.warn('Candidat réseau du partage d’écran refusé.', error);
+                    });
+                });
+            }
+
+            function handleWatchPartySignal(payload) {
+                if (!payload || payload.to !== watchPartyClientId || typeof payload.from !== 'string') return;
+                var peerId = payload.from;
+                if (watchPartyIsHost) {
+                    if (!watchPartyKnownPeers[peerId]) return;
+                } else {
+                    if (!watchPartyHostId || peerId !== watchPartyHostId) return;
+                }
+                var signal = payload.signal || {};
+                var connection = createWatchPartyPeer(peerId);
+                if (signal.description && signal.description.type === 'offer' && !watchPartyIsHost) {
+                    connection.setRemoteDescription(new RTCSessionDescription(signal.description))
+                        .then(function () { flushWatchPartyIceCandidates(peerId, connection); })
+                        .then(function () { return connection.createAnswer(); })
+                        .then(function (answer) { return connection.setLocalDescription(answer); })
+                        .then(function () { sendWatchPartySignal(peerId, { description: connection.localDescription }); })
+                        .catch(function (error) {
+                            console.error('Impossible de répondre au partage d’écran.', error);
+                            setWatchPartyStatus('Connexion au partage d’écran impossible.');
+                        });
+                } else if (signal.description && signal.description.type === 'answer' && watchPartyIsHost) {
+                    connection.setRemoteDescription(new RTCSessionDescription(signal.description))
+                        .then(function () { flushWatchPartyIceCandidates(peerId, connection); })
+                        .catch(function (error) {
+                            console.warn('Réponse au partage d’écran refusée.', error);
+                        });
+                } else if (signal.candidate) {
+                    addWatchPartyIceCandidate(connection, signal.candidate);
+                }
+            }
+
+            function closeWatchPartyScreenConnections() {
+                Object.keys(watchPartyScreenConnections).forEach(function (peerId) {
+                    watchPartyScreenConnections[peerId].close();
+                });
+                watchPartyScreenConnections = Object.create(null);
+                watchPartyPendingIce = Object.create(null);
+            }
+
+            window.startWatchPartyScreenShare = async function () {
+                if (!watchPartyChannel || !watchPartyIsHost || !playerFeatureFlags.watchParty) {
+                    setWatchPartyStatus('Seul le créateur d’un salon actif peut partager son écran.');
                     return;
                 }
-                watchPartySuppressUntil = Date.now() + 1200;
-                if (typeof payload.currentTime === 'number' && isFinite(payload.currentTime) &&
-                    Math.abs(video.currentTime - payload.currentTime) > 1.5) {
-                    try { video.currentTime = Math.max(0, payload.currentTime); } catch (error) {
-                        console.warn('Impossible d’aligner la position du lecteur.', error);
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+                    setWatchPartyStatus('Le partage d’écran nécessite un navigateur compatible et une connexion HTTPS.');
+                    return;
+                }
+                try {
+                    var stream = await navigator.mediaDevices.getDisplayMedia({
+                        video: { frameRate: { ideal: 15, max: 30 } },
+                        audio: true
+                    });
+                    if (!watchPartyChannel || !watchPartyIsHost || !playerFeatureFlags.watchParty) {
+                        stream.getTracks().forEach(function (track) { track.stop(); });
+                        return;
+                    }
+                    watchPartyScreenStream = stream;
+                    stream.getVideoTracks().forEach(function (track) {
+                        track.addEventListener('ended', window.stopWatchPartyScreenShare, { once: true });
+                    });
+                    sendWatchPartyEvent('watch-party-screen-started', { hostId: watchPartyClientId });
+                    Object.keys(watchPartyKnownPeers).forEach(createWatchPartyScreenOffer);
+                    setWatchPartyStatus('Écran partagé. Choisis l’onglet du lecteur et active le partage audio si le navigateur le propose.');
+                    refreshWatchPartyControls();
+                    document.getElementById('watch-party-panel').hidden = true;
+                } catch (error) {
+                    if (error.name === 'NotAllowedError') {
+                        setWatchPartyStatus('Partage annulé. Autorise le partage d’écran dans la fenêtre du navigateur.');
+                    } else {
+                        console.error('Impossible de démarrer le partage d’écran.', error);
+                        setWatchPartyStatus('Impossible de démarrer le partage d’écran : ' + (error.message || 'erreur inconnue'));
                     }
                 }
-                if (payload.action === 'play') {
-                    video.play().catch(function (error) {
-                        console.warn('La lecture synchronisée a été bloquée par le navigateur.', error);
-                        setWatchPartyStatus('Clique sur Lecture dans le lecteur : le navigateur bloque parfois la lecture automatique.');
-                    });
-                } else if (payload.action === 'pause') {
-                    video.pause();
+            };
+
+            window.stopWatchPartyScreenShare = function () {
+                if (!watchPartyScreenStream) return;
+                sendWatchPartyEvent('watch-party-screen-stopped', { hostId: watchPartyClientId });
+                var stream = watchPartyScreenStream;
+                watchPartyScreenStream = null;
+                closeWatchPartyScreenConnections();
+                stream.getTracks().forEach(function (track) {
+                    if (track.readyState !== 'ended') track.stop();
+                });
+                clearWatchPartyRemoteScreen('Le partage d’écran est arrêté.');
+                refreshWatchPartyControls();
+            };
+
+            function handleWatchPartyJoin(payload) {
+                if (!watchPartyIsHost || !payload || typeof payload.clientId !== 'string' ||
+                    !/^[a-f0-9]{24}$/i.test(payload.clientId) || payload.clientId === watchPartyClientId) return;
+                var peerId = payload.clientId;
+                var now = Date.now();
+                Object.keys(watchPartyKnownPeers).forEach(function (knownPeerId) {
+                    if (now - watchPartyKnownPeers[knownPeerId] > 20000) {
+                        delete watchPartyKnownPeers[knownPeerId];
+                        if (watchPartyScreenConnections[knownPeerId]) {
+                            watchPartyScreenConnections[knownPeerId].close();
+                            delete watchPartyScreenConnections[knownPeerId];
+                        }
+                    }
+                });
+                if (!watchPartyKnownPeers[peerId] && Object.keys(watchPartyKnownPeers).length >= 3) {
+                    sendWatchPartyEvent('watch-party-room-full', { to: peerId });
+                    return;
                 }
+                watchPartyKnownPeers[peerId] = now;
+                sendWatchPartyEvent('watch-party-host', {
+                    to: peerId,
+                    hostId: watchPartyClientId,
+                    sharing: Boolean(watchPartyScreenStream)
+                });
+                if (watchPartyScreenStream) createWatchPartyScreenOffer(peerId);
+                setWatchPartyStatus('Salon actif — ' + (Object.keys(watchPartyKnownPeers).length + 1) + ' participant(s), maximum 4.');
+            }
+
+            function resetWatchPartyState() {
+                if (watchPartyScreenStream) {
+                    var stream = watchPartyScreenStream;
+                    watchPartyScreenStream = null;
+                    stream.getTracks().forEach(function (track) {
+                        if (track.readyState !== 'ended') track.stop();
+                    });
+                }
+                closeWatchPartyScreenConnections();
+                clearWatchPartyRemoteScreen();
+                watchPartyClientId = '';
+                watchPartyHostId = '';
+                watchPartyIsHost = false;
+                watchPartyLastContent = null;
+                watchPartyKnownPeers = Object.create(null);
+                if (watchPartyHeartbeatTimer) clearInterval(watchPartyHeartbeatTimer);
+                watchPartyHeartbeatTimer = null;
+                refreshWatchPartyControls();
+            }
+
+            function updateWatchPartyChannel(room, isNewRoom) {
+                watchPartyClientId = newWatchPartyClientId();
+                watchPartyIsHost = isNewRoom;
+                watchPartyHostId = isNewRoom ? watchPartyClientId : '';
+                watchPartyKnownPeers = Object.create(null);
+                watchPartyScreenConnections = Object.create(null);
+                watchPartyPendingIce = Object.create(null);
+                watchPartyChannel = window.sb.channel('pengu-watch-party-' + room, {
+                    config: { broadcast: { self: false } }
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-join' }, function (message) {
+                    handleWatchPartyJoin(message.payload || {});
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-host' }, function (message) {
+                    var payload = message.payload || {};
+                    if (payload.to !== watchPartyClientId || typeof payload.hostId !== 'string') return;
+                    watchPartyHostId = payload.hostId;
+                    setWatchPartyStatus(payload.sharing
+                        ? 'Connecté au créateur. Préparation du partage d’écran…'
+                        : 'Connecté au salon. En attente du partage d’écran du créateur…');
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-room-full' }, function (message) {
+                    if (message.payload && message.payload.to === watchPartyClientId) {
+                        window.leaveWatchParty('Ce salon est complet (4 participants maximum).');
+                    }
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-screen-started' }, function (message) {
+                    var payload = message.payload || {};
+                    if (watchPartyIsHost || !watchPartyHostId || payload.hostId !== watchPartyHostId) return;
+                    setWatchPartyStatus('Le créateur partage son écran…');
+                    sendWatchPartyEvent('watch-party-join', { clientId: watchPartyClientId });
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-screen-stopped' }, function (message) {
+                    var payload = message.payload || {};
+                    if (watchPartyIsHost || payload.hostId !== watchPartyHostId) return;
+                    closeWatchPartyScreenConnections();
+                    clearWatchPartyRemoteScreen('Le créateur a arrêté le partage d’écran.');
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-screen-signal' }, function (message) {
+                    handleWatchPartySignal(message.payload || {});
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-member-left' }, function (message) {
+                    var payload = message.payload || {};
+                    if (watchPartyIsHost && payload.clientId) {
+                        delete watchPartyKnownPeers[payload.clientId];
+                        if (watchPartyScreenConnections[payload.clientId]) {
+                            watchPartyScreenConnections[payload.clientId].close();
+                            delete watchPartyScreenConnections[payload.clientId];
+                        }
+                    } else if (!watchPartyIsHost && payload.clientId === watchPartyHostId) {
+                        clearWatchPartyRemoteScreen('Le créateur a quitté le salon.');
+                        resetWatchPartyState();
+                    }
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-host-left' }, function (message) {
+                    if (!watchPartyIsHost && message.payload && message.payload.hostId === watchPartyHostId) {
+                        window.leaveWatchParty('Le créateur a quitté le salon.');
+                    }
+                });
+                watchPartyChannel.on('broadcast', { event: 'watch-party-title' }, function (message) {
+                    if (watchPartyIsHost) return;
+                    var title = message.payload && message.payload.title;
+                    if (title) setWatchPartyStatus('Le créateur regarde : ' + String(title).slice(0, 200) + ' · en attente du partage d’écran.');
+                });
+                watchPartyChannel.subscribe(function (status) {
+                    if (status === 'SUBSCRIBED') {
+                        if (isNewRoom) {
+                            setWatchPartyStatus('Salon créé : partage le code, puis partage ton écran. Maximum 4 participants.');
+                            refreshWatchPartyControls();
+                        } else {
+                            setWatchPartyStatus('Connexion au salon…');
+                            sendWatchPartyEvent('watch-party-join', { clientId: watchPartyClientId });
+                            if (watchPartyHeartbeatTimer) clearInterval(watchPartyHeartbeatTimer);
+                            watchPartyHeartbeatTimer = setInterval(function () {
+                                if (watchPartyChannel && !watchPartyIsHost) {
+                                    sendWatchPartyEvent('watch-party-join', { clientId: watchPartyClientId });
+                                }
+                            }, 5000);
+                        }
+                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                        setWatchPartyStatus('Échec de connexion au salon. Vérifie ta connexion Internet et le code.');
+                    }
+                });
             }
 
             window.openWatchPartyPanel = function () {
@@ -13439,70 +13775,17 @@
                     setWatchPartyStatus('La connexion temps réel est indisponible. Recharge la page et réessaie.');
                     return;
                 }
-                if (watchPartyChannel) window.sb.removeChannel(watchPartyChannel);
+                if (watchPartyChannel) window.leaveWatchParty();
                 watchPartyRoom = room;
                 watchPartyLastContent = null;
+                var previousStreamView = document.getElementById('watch-party-screen-view');
+                if (previousStreamView) clearWatchPartyRemoteScreen();
                 var codeEl = document.getElementById('watch-party-code');
                 codeEl.textContent = room;
                 codeEl.hidden = false;
                 setWatchPartyStatus('Connexion au salon…');
-                watchPartyChannel = window.sb.channel('pengu-watch-party-' + room, {
-                    config: { broadcast: { self: false } }
-                });
-                watchPartyChannel.on('broadcast', { event: 'watch-party-join' }, function () {
-                    if (watchPartyLastContent) {
-                        sendWatchPartyEvent('watch-party-content', watchPartyLastContent);
-                        var video = getWatchPartyVideo();
-                        if (video) {
-                            sendWatchPartyEvent('watch-party-playback', {
-                                action: video.paused ? 'pause' : 'play',
-                                currentTime: Number(video.currentTime) || 0
-                            });
-                        }
-                    }
-                });
-                watchPartyChannel.on('broadcast', { event: 'watch-party-content' }, function (message) {
-                    var content = message.payload || {};
-                    if (typeof content.embedCode !== 'string' || content.embedCode.length > 5000) return;
-                    watchPartyLastContent = content;
-                    watchPartySuppressUntil = Date.now() + 1500;
-                    window.openPlayer(content.embedCode, content.title, content.cat, content.access, null);
-                    if (content.sourceId && playerSources.some(function (source) { return source.id === content.sourceId; })) {
-                        var selector = document.getElementById('player-source-selector');
-                        if (selector && selector.value !== content.sourceId) {
-                            selector.value = content.sourceId;
-                            window.changePlayerSource();
-                        }
-                    }
-                    setTimeout(bindWatchPartyVideo, 500);
-                    setWatchPartyStatus('Lecture synchronisée : ' + (content.title || 'Lecture'));
-                });
-                watchPartyChannel.on('broadcast', { event: 'watch-party-playback' }, function (message) {
-                    var playback = message.payload || {};
-                    if (['play', 'pause', 'seek'].indexOf(playback.action) === -1) return;
-                    applyWatchPartyPlayback(playback, 0);
-                });
-                watchPartyChannel.on('broadcast', { event: 'watch-party-source' }, function (message) {
-                    var sourceId = message.payload && message.payload.sourceId;
-                    if (!playerSources.some(function (source) { return source.id === sourceId; })) return;
-                    var selector = document.getElementById('player-source-selector');
-                    if (!selector || selector.value === sourceId) return;
-                    watchPartySuppressUntil = Date.now() + 1500;
-                    selector.value = sourceId;
-                    window.changePlayerSource();
-                    if (watchPartyLastContent) watchPartyLastContent.sourceId = sourceId;
-                    setWatchPartyStatus('Lecteur synchronisé : ' + (selector.options[selector.selectedIndex].text || sourceId));
-                });
-                watchPartyChannel.subscribe(function (status) {
-                    if (status === 'SUBSCRIBED') {
-                        setWatchPartyStatus(isNewRoom
-                            ? 'Salon créé. Partage le code à tes amis.'
-                            : 'Connecté. En attente de la lecture partagée…');
-                        if (!isNewRoom) sendWatchPartyEvent('watch-party-join', {});
-                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-                        setWatchPartyStatus('Échec de connexion au salon. Vérifie ta connexion Internet et le code.');
-                    }
-                });
+                updateWatchPartyChannel(room, isNewRoom);
+                refreshWatchPartyControls();
             }
 
             window.createWatchParty = function () {
@@ -13533,13 +13816,27 @@
                 connectWatchParty(room, false);
             };
 
-            window.leaveWatchParty = function () {
-                if (watchPartyChannel && window.sb) window.sb.removeChannel(watchPartyChannel);
+            window.leaveWatchParty = function (message) {
+                var channel = watchPartyChannel;
+                var announcement = null;
+                if (channel && window.sb) {
+                    if (watchPartyIsHost) {
+                        announcement = sendWatchPartyEvent('watch-party-host-left', { hostId: watchPartyClientId });
+                    } else {
+                        announcement = sendWatchPartyEvent('watch-party-member-left', { clientId: watchPartyClientId });
+                    }
+                }
                 watchPartyChannel = null;
                 watchPartyRoom = '';
-                watchPartyLastContent = null;
+                resetWatchPartyState();
                 document.getElementById('watch-party-code').hidden = true;
-                setWatchPartyStatus('Tu as quitté le salon.');
+                setWatchPartyStatus(message || 'Tu as quitté le salon.');
+                if (channel && window.sb) {
+                    if (announcement) announcement.then(function () {
+                        window.sb.removeChannel(channel);
+                    });
+                    else window.sb.removeChannel(channel);
+                }
             };
 
             function newRemoteRoomCode() {
@@ -14062,7 +14359,6 @@
                 document.body.style.overflow = 'hidden';
                 document.body.classList.add('player-open');
                 broadcastWatchPartyContent(embedCode, title, cat, access);
-                setTimeout(bindWatchPartyVideo, 500);
                 updateRemoteHostState();
             };
 
@@ -14225,7 +14521,6 @@
                 document.getElementById('player-embed-container').innerHTML = protectPlayerEmbed(processed);
                 broadcastWatchPartyContent(url, title, 'serie', 'free');
                 startPlayerEpisodeMonitor(episode);
-                setTimeout(bindWatchPartyVideo, 500);
                 updateRemoteHostState();
                 document.getElementById('player-embed-container').scrollIntoView({ behavior: 'smooth', block: 'start' });
             };
@@ -14233,6 +14528,7 @@
             window.closePlayer = function () {
                 clearPlayerEpisodeMonitor();
                 if (playerRemoteChannel) endPlayerRemote();
+                if (watchPartyChannel) window.leaveWatchParty();
                 // Sauvegarder progression film si on avait un film en cours
                 if (window._playerFilmContext && window._playerStartTime) {
                     var elapsed = Math.round((Date.now() - window._playerStartTime) / 1000);

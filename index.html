@@ -329,7 +329,7 @@
 
                 var frame = document.createElement('iframe');
                 frame.title = 'PenguStream - Accueil';
-                frame.allow = 'fullscreen; autoplay';
+                frame.allow = 'fullscreen; autoplay; display-capture';
                 frame.addEventListener('load', function () {
                     if (frame.contentWindow.location.href !== 'about:blank') loading.hidden = true;
                 });
