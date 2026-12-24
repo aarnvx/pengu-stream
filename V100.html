@@ -3748,6 +3748,10 @@
             display: flex;
         }
 
+        #player-modal.watch-party-standalone .player-shell {
+            display: none;
+        }
+
         body.player-open > :not(#player-modal) {
             display: none !important;
         }
@@ -8665,6 +8669,7 @@
             <div class="nav-links" id="nav-links">
                 <a href="index.html" target="_top" onclick="closeMenu()">🏠 Accueil</a>
                 <a href="catalogue.html" target="_top" onclick="closeMenu()">🎬 Catalogue</a>
+                <a href="#" onclick="window.openWatchPartyFromMenu(); return false;">👥 Regarder ensemble</a>
                 <a href="sagas.html" target="_top" onclick="closeMenu()">🎭 Sagas</a>
                 <a href="suggestions.html" target="_top" onclick="closeMenu()">➕ Demande d'ajouts</a>
                 <a href="bibliotheque.html" target="_top" onclick="closeMenu()">📚 Ma bibliothèque</a>
@@ -13402,6 +13407,15 @@
                 var video = document.getElementById('watch-party-screen-video');
                 var container = document.getElementById('player-embed-container');
                 if (!view || !video || !container) return;
+                var playerModal = document.getElementById('player-modal');
+                if (playerModal) {
+                    playerModal.classList.remove('watch-party-standalone');
+                    if (!playerModal.classList.contains('open')) {
+                        playerModal.classList.add('open');
+                        document.body.classList.add('player-open');
+                        document.body.style.overflow = 'hidden';
+                    }
+                }
                 if (watchPartyBufferTimer) {
                     clearTimeout(watchPartyBufferTimer);
                     watchPartyBufferTimer = null;
@@ -13678,7 +13692,7 @@
                     Object.keys(watchPartyKnownPeers).forEach(createWatchPartyScreenOffer);
                     setWatchPartyStatus('Seul l’onglet PenguStream est partagé. L’audio système et les autres fenêtres restent privés.');
                     refreshWatchPartyControls();
-                    document.getElementById('watch-party-panel').hidden = true;
+                    window.closeWatchPartyPanel();
                 } catch (error) {
                     if (stream) {
                         stream.getTracks().forEach(function (track) { track.stop(); });
@@ -13855,9 +13869,29 @@
                 if (watchPartyRoom) setWatchPartyStatus('Connecté au salon. Partage le code avec tes amis.');
             };
 
+            window.openWatchPartyFromMenu = function () {
+                window.closeMenu();
+                if (!playerFeatureFlags.watchParty) {
+                    toast('La fonction « Regarder ensemble » est désactivée.', true);
+                    return;
+                }
+                var playerModal = document.getElementById('player-modal');
+                if (!playerModal) return;
+                playerModal.classList.add('watch-party-standalone', 'open');
+                document.body.classList.add('player-open');
+                document.body.style.overflow = 'hidden';
+                window.openWatchPartyPanel();
+            };
+
             window.closeWatchPartyPanel = function () {
                 var panel = document.getElementById('watch-party-panel');
                 if (panel) panel.hidden = true;
+                var playerModal = document.getElementById('player-modal');
+                if (playerModal && playerModal.classList.contains('watch-party-standalone')) {
+                    playerModal.classList.remove('open', 'watch-party-standalone');
+                    document.body.classList.remove('player-open');
+                    document.body.style.overflow = '';
+                }
             };
 
             function connectWatchParty(room, isNewRoom) {
@@ -14634,7 +14668,7 @@
                 window._playerFilmContext = null;
                 window._playerStartTime = null;
                 document.getElementById('player-embed-container').innerHTML = '';
-                document.getElementById('player-modal').classList.remove('open');
+                document.getElementById('player-modal').classList.remove('open', 'watch-party-standalone');
                 document.body.style.overflow = '';
                 document.body.classList.remove('player-open');
                 playerCurrentSerie = null;
