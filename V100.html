@@ -13199,6 +13199,15 @@
             var watchPartyReconnectAttempts = Object.create(null);
             var watchPartyHeartbeatTimer = null;
             var watchPartyBufferTimer = null;
+            var WATCH_PARTY_TURN_CREDENTIALS_URL = window.PENGUSTREAM_TURN_CREDENTIALS_URL || '';
+            var WATCH_PARTY_STUN_SERVERS = [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun.cloudflare.com:3478' }
+            ];
+            var watchPartyIceServers = WATCH_PARTY_STUN_SERVERS;
+            var watchPartyIceServersExpiresAt = 0;
+            var watchPartyIceServersPromise = null;
+            var watchPartyConnectionAttempt = 0;
             var PLAYER_FEATURES_KEY = 'player_features';
             var playerFeatureFlags = { remoteControl: true, watchParty: true };
             var playerFeatureChannel = null;
@@ -13502,13 +13511,45 @@
                 }
             }
 
+            function getWatchPartyIceServers() {
+                if (!WATCH_PARTY_TURN_CREDENTIALS_URL) return Promise.resolve(WATCH_PARTY_STUN_SERVERS);
+                if (watchPartyIceServersExpiresAt > Date.now() + 60000) {
+                    return Promise.resolve(watchPartyIceServers);
+                }
+                if (watchPartyIceServersPromise) return watchPartyIceServersPromise;
+
+                watchPartyIceServersPromise = fetch(WATCH_PARTY_TURN_CREDENTIALS_URL, {
+                    method: 'GET',
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store'
+                }).then(function (response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                }).then(function (data) {
+                    if (!data || !Array.isArray(data.iceServers) ||
+                        !data.iceServers.some(function (server) {
+                            var urls = server && (Array.isArray(server.urls) ? server.urls : [server.urls]);
+                            return urls && urls.some(function (url) {
+                                return typeof url === 'string' && /^turns?:/i.test(url);
+                            });
+                        })) {
+                        throw new Error('Le relais n’a pas fourni de serveur TURN valide.');
+                    }
+                    var ttl = Number(data.ttl);
+                    if (!isFinite(ttl) || ttl < 60) throw new Error('La durée des identifiants TURN est invalide.');
+                    watchPartyIceServers = data.iceServers;
+                    watchPartyIceServersExpiresAt = Date.now() + ttl * 1000;
+                    return watchPartyIceServers;
+                }).finally(function () {
+                    watchPartyIceServersPromise = null;
+                });
+                return watchPartyIceServersPromise;
+            }
+
             function createWatchPartyPeer(peerId) {
                 if (watchPartyScreenConnections[peerId]) return watchPartyScreenConnections[peerId];
                 var connection = new RTCPeerConnection({
-                    iceServers: [
-                        { urls: 'stun:stun.l.google.com:19302' },
-                        { urls: 'stun:stun.cloudflare.com:3478' }
-                    ]
+                    iceServers: watchPartyIceServers
                 });
                 watchPartyScreenConnections[peerId] = connection;
                 connection.onicecandidate = function (event) {
@@ -13857,11 +13898,14 @@
                 });
                 watchPartyChannel.subscribe(function (status) {
                     if (status === 'SUBSCRIBED') {
+                        var directConnectionNote = WATCH_PARTY_TURN_CREDENTIALS_URL
+                            ? ''
+                            : ' Le relais TURN n’est pas configuré ; certains réseaux peuvent bloquer la vidéo.';
                         if (isNewRoom) {
-                            setWatchPartyStatus('Salon créé : partage le code, puis partage ton écran. Maximum 4 participants.');
+                            setWatchPartyStatus('Salon créé : partage le code, puis partage ton écran. Maximum 4 participants.' + directConnectionNote);
                             refreshWatchPartyControls();
                         } else {
-                            setWatchPartyStatus('Connexion au salon…');
+                            setWatchPartyStatus('Connexion au salon…' + directConnectionNote);
                             sendWatchPartyEvent('watch-party-join', { clientId: watchPartyClientId });
                             if (watchPartyHeartbeatTimer) clearInterval(watchPartyHeartbeatTimer);
                             watchPartyHeartbeatTimer = setInterval(function () {
@@ -13926,6 +13970,7 @@
                     return;
                 }
                 if (watchPartyChannel) window.leaveWatchParty();
+                var connectionAttempt = ++watchPartyConnectionAttempt;
                 watchPartyRoom = room;
                 watchPartyLastContent = null;
                 var previousStreamView = document.getElementById('watch-party-screen-view');
@@ -13933,9 +13978,20 @@
                 var codeEl = document.getElementById('watch-party-code');
                 codeEl.textContent = room;
                 codeEl.hidden = false;
-                setWatchPartyStatus('Connexion au salon…');
-                updateWatchPartyChannel(room, isNewRoom);
-                refreshWatchPartyControls();
+                setWatchPartyStatus(WATCH_PARTY_TURN_CREDENTIALS_URL
+                    ? 'Préparation du relais vidéo sécurisé…'
+                    : 'Connexion au salon… (relais TURN non configuré)');
+                getWatchPartyIceServers().then(function () {
+                    if (connectionAttempt !== watchPartyConnectionAttempt || watchPartyRoom !== room) return;
+                    updateWatchPartyChannel(room, isNewRoom);
+                    refreshWatchPartyControls();
+                }).catch(function (error) {
+                    console.error('Impossible de récupérer les identifiants du relais vidéo.', error);
+                    if (connectionAttempt !== watchPartyConnectionAttempt) return;
+                    watchPartyRoom = '';
+                    codeEl.hidden = true;
+                    setWatchPartyStatus('Impossible de préparer le relais vidéo Cloudflare. Réessaie plus tard.');
+                });
             }
 
             window.createWatchParty = function () {
@@ -13967,6 +14023,7 @@
             };
 
             window.leaveWatchParty = function (message) {
+                watchPartyConnectionAttempt += 1;
                 var channel = watchPartyChannel;
                 var announcement = null;
                 if (channel && window.sb) {
