@@ -13408,6 +13408,7 @@
                 var video = document.getElementById('watch-party-screen-video');
                 var container = document.getElementById('player-embed-container');
                 if (!view || !video || !container) return;
+                if (video.srcObject === stream) return;
                 var playerModal = document.getElementById('player-modal');
                 if (playerModal) {
                     playerModal.classList.remove('watch-party-standalone');
@@ -13454,6 +13455,12 @@
                 container.hidden = true;
                 document.getElementById('watch-party-panel').hidden = true;
                 video.play().catch(function (error) {
+                    if (error.name === 'AbortError' || video.srcObject !== stream) return;
+                    if (error.name !== 'NotAllowedError') {
+                        console.error('Impossible de lire le partage vidéo.', error);
+                        setWatchPartyStatus('Impossible de lire le partage vidéo. Réessaie dans quelques secondes.');
+                        return;
+                    }
                     console.warn('La lecture du partage d’écran nécessite une action du spectateur.', error);
                     setWatchPartyStatus('Clique sur Lecture dans la vidéo partagée pour démarrer.');
                 });
@@ -13508,7 +13515,7 @@
                     if (event.candidate) sendWatchPartySignal(peerId, { candidate: event.candidate });
                 };
                 connection.ontrack = function (event) {
-                    if (!watchPartyIsHost && peerId === watchPartyHostId) {
+                    if (!watchPartyIsHost && peerId === watchPartyHostId && event.track.kind === 'video') {
                         var stream = event.streams && event.streams[0];
                         if (!stream) {
                             stream = new MediaStream();
