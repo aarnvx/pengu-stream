@@ -13194,6 +13194,7 @@
             var watchPartyScreenStream = null;
             var watchPartyScreenConnections = Object.create(null);
             var watchPartyPendingIce = Object.create(null);
+            var watchPartyPendingOffers = Object.create(null);
             var watchPartyKnownPeers = Object.create(null);
             var watchPartyReconnectAttempts = Object.create(null);
             var watchPartyHeartbeatTimer = null;
@@ -13524,6 +13525,7 @@
                     if (connection.connectionState === 'failed' || connection.connectionState === 'closed') {
                         delete watchPartyScreenConnections[peerId];
                         delete watchPartyPendingIce[peerId];
+                        delete watchPartyPendingOffers[peerId];
                         if (!watchPartyIsHost && peerId === watchPartyHostId) {
                             clearWatchPartyRemoteScreen('Connexion vidéo interrompue. Vérifie ton réseau puis rejoins le salon à nouveau.');
                         } else if (connection.connectionState === 'failed' && watchPartyIsHost &&
@@ -13555,11 +13557,21 @@
             function createWatchPartyScreenOffer(peerId) {
                 if (!watchPartyIsHost || !watchPartyScreenStream || !watchPartyKnownPeers[peerId]) return;
                 var connection = createWatchPartyPeer(peerId);
-                if (connection.signalingState !== 'stable' || connection.localDescription) return;
+                if (watchPartyPendingOffers[peerId] === connection ||
+                    connection.signalingState !== 'stable' || connection.localDescription) return;
+                watchPartyPendingOffers[peerId] = connection;
                 connection.createOffer()
                     .then(function (offer) { return connection.setLocalDescription(offer); })
-                    .then(function () { sendWatchPartySignal(peerId, { description: connection.localDescription }); })
+                    .then(function () {
+                        if (watchPartyScreenConnections[peerId] !== connection) return;
+                        sendWatchPartySignal(peerId, { description: connection.localDescription });
+                    })
+                    .then(function () {
+                        if (watchPartyPendingOffers[peerId] === connection) delete watchPartyPendingOffers[peerId];
+                    })
                     .catch(function (error) {
+                        if (watchPartyPendingOffers[peerId] === connection) delete watchPartyPendingOffers[peerId];
+                        if (watchPartyScreenConnections[peerId] !== connection) return;
                         console.error('Impossible de créer le partage d’écran pour ce participant.', error);
                         setWatchPartyStatus('Connexion vidéo impossible pour un participant.');
                     });
@@ -13627,6 +13639,7 @@
                 });
                 watchPartyScreenConnections = Object.create(null);
                 watchPartyPendingIce = Object.create(null);
+                watchPartyPendingOffers = Object.create(null);
                 watchPartyReconnectAttempts = Object.create(null);
             }
 
@@ -13728,6 +13741,7 @@
                     if (now - watchPartyKnownPeers[knownPeerId] > 20000) {
                         delete watchPartyKnownPeers[knownPeerId];
                         delete watchPartyReconnectAttempts[knownPeerId];
+                        delete watchPartyPendingOffers[knownPeerId];
                         if (watchPartyScreenConnections[knownPeerId]) {
                             watchPartyScreenConnections[knownPeerId].close();
                             delete watchPartyScreenConnections[knownPeerId];
@@ -13814,6 +13828,7 @@
                     if (watchPartyIsHost && payload.clientId) {
                         delete watchPartyKnownPeers[payload.clientId];
                         delete watchPartyReconnectAttempts[payload.clientId];
+                        delete watchPartyPendingOffers[payload.clientId];
                         if (watchPartyScreenConnections[payload.clientId]) {
                             watchPartyScreenConnections[payload.clientId].close();
                             delete watchPartyScreenConnections[payload.clientId];
