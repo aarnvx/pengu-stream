@@ -12044,6 +12044,44 @@
                 });
             }
 
+            async function fetchTmdbVerifiedReleaseItems(options, verifiedIds) {
+                var today = new Date();
+                var todayString = today.toISOString().slice(0, 10);
+                var yearAgo = new Date(today);
+                yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+                var yearAgoString = yearAgo.toISOString().slice(0, 10);
+                var ids = Array.from(verifiedIds);
+                var items = [];
+
+                for (var start = 0; start < ids.length; start += 10) {
+                    var batch = await Promise.all(ids.slice(start, start + 10).map(function (id) {
+                        var params = new URLSearchParams({
+                            api_key: window.PENGU_TMDB_API_KEY,
+                            language: 'fr-FR'
+                        });
+                        return fetch('https://api.themoviedb.org/3/' + options.mediaType + '/'
+                            + encodeURIComponent(id) + '?' + params.toString())
+                            .then(function (response) {
+                                if (response.status === 404) {
+                                    console.warn('Titre VF validé introuvable sur TMDB :', id);
+                                    return null;
+                                }
+                                if (!response.ok) throw new Error('TMDB a répondu avec le statut ' + response.status);
+                                return response.json();
+                            });
+                    }));
+                    items = items.concat(batch.filter(function (item) {
+                        if (!item) return false;
+                        var date = item[options.dateField];
+                        return item.id && date && date >= yearAgoString && date <= todayString;
+                    }));
+                }
+
+                return items.sort(function (a, b) {
+                    return b[options.dateField].localeCompare(a[options.dateField]);
+                }).slice(0, 10);
+            }
+
             async function saveTmdbVfValidations(validations) {
                 if (_tmdbVfLoadError) throw new Error('Les validations VF n’ont pas pu être chargées. Recharge la page avant de les modifier.');
                 var normalized = normalizeTmdbVfValidations(validations);
@@ -12163,8 +12201,7 @@
                     if (_tmdbVfLoadError) throw new Error('Impossible de charger les validations VF.');
                     var verifiedIds = new Set(_tmdbVfVerified[options.type]);
                     if (!verifiedIds.size) return [];
-                    return fetchTmdbReleaseCandidates(options).then(function (allItems) {
-                        var tmdbItems = allItems.filter(function (item) { return verifiedIds.has(String(item.id)); }).slice(0, 10);
+                    return fetchTmdbVerifiedReleaseItems(options, verifiedIds).then(function (tmdbItems) {
                         if (!tmdbItems.length) return [];
                         var tmdbIds = tmdbItems.map(function (item) { return String(item.id); });
                         return window.sb.from(options.table).select('*').in('tmdb_id', tmdbIds)
