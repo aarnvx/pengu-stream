@@ -9624,7 +9624,7 @@
             <!-- ── NOUVEAUTÉS ── -->
             <div class="fp-section" id="fp-releases">
                 <p style="color:rgba(255,255,255,.55);font-size:.86rem;line-height:1.6;margin:0 0 16px;">
-                    Coche uniquement les films et séries dont tu as vérifié la disponibilité en VF. Seuls ces titres apparaîtront dans les rangées de nouveautés; cette validation n’ajoute rien au catalogue.
+                    Les rangées de nouveautés affichent automatiquement les sorties TMDB sans validation préalable. Elles ne garantissent ni la disponibilité en VF ni celle d’un lecteur. Tu peux enregistrer ici les titres dont tu as confirmé la VF.
                 </p>
                 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
                     <button class="btn-tmdb" id="btn-load-vf-series" type="button" onclick="loadVfCandidates('serie')">📺 Charger les séries à vérifier</button>
@@ -12044,44 +12044,6 @@
                 });
             }
 
-            async function fetchTmdbVerifiedReleaseItems(options, verifiedIds) {
-                var today = new Date();
-                var todayString = today.toISOString().slice(0, 10);
-                var yearAgo = new Date(today);
-                yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-                var yearAgoString = yearAgo.toISOString().slice(0, 10);
-                var ids = Array.from(verifiedIds);
-                var items = [];
-
-                for (var start = 0; start < ids.length; start += 10) {
-                    var batch = await Promise.all(ids.slice(start, start + 10).map(function (id) {
-                        var params = new URLSearchParams({
-                            api_key: window.PENGU_TMDB_API_KEY,
-                            language: 'fr-FR'
-                        });
-                        return fetch('https://api.themoviedb.org/3/' + options.mediaType + '/'
-                            + encodeURIComponent(id) + '?' + params.toString())
-                            .then(function (response) {
-                                if (response.status === 404) {
-                                    console.warn('Titre VF validé introuvable sur TMDB :', id);
-                                    return null;
-                                }
-                                if (!response.ok) throw new Error('TMDB a répondu avec le statut ' + response.status);
-                                return response.json();
-                            });
-                    }));
-                    items = items.concat(batch.filter(function (item) {
-                        if (!item) return false;
-                        var date = item[options.dateField];
-                        return item.id && date && date >= yearAgoString && date <= todayString;
-                    }));
-                }
-
-                return items.sort(function (a, b) {
-                    return b[options.dateField].localeCompare(a[options.dateField]);
-                }).slice(0, 10);
-            }
-
             async function saveTmdbVfValidations(validations) {
                 if (_tmdbVfLoadError) throw new Error('Les validations VF n’ont pas pu être chargées. Recharge la page avant de les modifier.');
                 var normalized = normalizeTmdbVfValidations(validations);
@@ -12175,7 +12137,7 @@
                     next[type] = Array.from(new Set(keptIds.concat(selectedIds)));
                     await saveTmdbVfValidations(next);
                     status.textContent = '✅ ' + selectedIds.length + ' titre(s) ' + (type === 'film' ? 'film' : 'série')
-                        + ' validé(s) en VF. Seuls ces titres seront affichés dans les nouveautés.';
+                        + ' validé(s) en VF. Les nouveautés TMDB restent affichées automatiquement.';
                     if (window.PENGU_IS_HOME) renderTmdbReleaseShelf(HOME_RELEASE_SHELF_OPTIONS[type]);
                 } catch (error) {
                     console.error('Enregistrement des validations VF impossible.', error);
@@ -12197,58 +12159,57 @@
                 loading.textContent = 'Chargement des dernières sorties…';
                 track.replaceChildren(loading);
 
-                return _tmdbVfLoadPromise.then(function () {
-                    if (_tmdbVfLoadError) throw new Error('Impossible de charger les validations VF.');
+                return Promise.all([fetchTmdbReleaseCandidates(options), _tmdbVfLoadPromise]).then(function (results) {
+                    var allItems = results[0];
                     var verifiedIds = new Set(_tmdbVfVerified[options.type]);
-                    if (!verifiedIds.size) return [];
-                    return fetchTmdbVerifiedReleaseItems(options, verifiedIds).then(function (tmdbItems) {
-                        if (!tmdbItems.length) return [];
-                        var tmdbIds = tmdbItems.map(function (item) { return String(item.id); });
-                        return window.sb.from(options.table).select('*').in('tmdb_id', tmdbIds)
-                            .then(function (result) {
-                                if (result.error) throw new Error('Catalogue PenguStream : ' + result.error.message);
-                                var localByTmdbId = new Map((result.data || []).map(function (item) {
-                                    return [String(item.tmdb_id), item];
-                                }));
-                                return tmdbItems.map(function (tmdbItem) {
-                                    var localItem = localByTmdbId.get(String(tmdbItem.id));
-                                    var title = options.type === 'film'
-                                        ? (tmdbItem.title || tmdbItem.original_title || 'Film sans titre')
-                                        : (tmdbItem.name || tmdbItem.original_name || 'Série sans titre');
-                                    return Object.assign({}, localItem || {}, {
-                                        type: options.type,
-                                        tmdb_id: String(tmdbItem.id),
-                                        title: (localItem && localItem.title) || title,
-                                        description: (localItem && localItem.description) || tmdbItem.overview || '',
-                                        timestamp: new Date(tmdbItem[options.dateField]).getTime(),
-                                        releaseDate: tmdbItem[options.dateField],
-                                        thumbUrl: (localItem && localItem.thumb_url) || (tmdbItem.poster_path
-                                            ? 'https://image.tmdb.org/t/p/w342' + tmdbItem.poster_path : ''),
-                                        bannerUrl: (localItem && localItem.banner_url) || (tmdbItem.backdrop_path
-                                            ? 'https://image.tmdb.org/t/p/w1280' + tmdbItem.backdrop_path : ''),
-                                        cat: (localItem && localItem.cat) || (options.type === 'film' ? 'film' : 'serie'),
-                                        emoji: (localItem && localItem.emoji) || (options.type === 'film' ? '🎬' : '📺'),
-                                        badge: (localItem && localItem.badge) || (options.type === 'film' ? 'new' : 'serie'),
-                                        access: (localItem && localItem.access) || 'all',
-                                        embedCode: localItem && localItem.video_url || '',
-                                        episodes: options.type === 'serie' ? [] : undefined,
-                                        availableInCatalog: !!localItem
-                                    });
-                                    });
+                    var tmdbItems = allItems.slice(0, 10);
+                    if (!tmdbItems.length) return [];
+                    var tmdbIds = tmdbItems.map(function (item) { return String(item.id); });
+                    return window.sb.from(options.table).select('*').in('tmdb_id', tmdbIds)
+                        .then(function (result) {
+                            if (result.error) throw new Error('Catalogue PenguStream : ' + result.error.message);
+                            var localByTmdbId = new Map((result.data || []).map(function (item) {
+                                return [String(item.tmdb_id), item];
+                            }));
+                            return tmdbItems.map(function (tmdbItem) {
+                                var localItem = localByTmdbId.get(String(tmdbItem.id));
+                                var title = options.type === 'film'
+                                    ? (tmdbItem.title || tmdbItem.original_title || 'Film sans titre')
+                                    : (tmdbItem.name || tmdbItem.original_name || 'Série sans titre');
+                                return Object.assign({}, localItem || {}, {
+                                    type: options.type,
+                                    tmdb_id: String(tmdbItem.id),
+                                    title: (localItem && localItem.title) || title,
+                                    description: (localItem && localItem.description) || tmdbItem.overview || '',
+                                    timestamp: new Date(tmdbItem[options.dateField]).getTime(),
+                                    releaseDate: tmdbItem[options.dateField],
+                                    thumbUrl: (localItem && localItem.thumb_url) || (tmdbItem.poster_path
+                                        ? 'https://image.tmdb.org/t/p/w342' + tmdbItem.poster_path : ''),
+                                    bannerUrl: (localItem && localItem.banner_url) || (tmdbItem.backdrop_path
+                                        ? 'https://image.tmdb.org/t/p/w1280' + tmdbItem.backdrop_path : ''),
+                                    cat: (localItem && localItem.cat) || (options.type === 'film' ? 'film' : 'serie'),
+                                    emoji: (localItem && localItem.emoji) || (options.type === 'film' ? '🎬' : '📺'),
+                                    badge: (localItem && localItem.badge) || (options.type === 'film' ? 'new' : 'serie'),
+                                    access: (localItem && localItem.access) || 'all',
+                                    embedCode: localItem && localItem.video_url || '',
+                                    episodes: options.type === 'serie' ? [] : undefined,
+                                    vfVerified: verifiedIds.has(String(tmdbItem.id)),
+                                    availableInCatalog: !!localItem
+                                });
                             });
-                    })
+                        });
                 }).then(function (items) {
-                        if (!items.length) {
-                            shelf.hidden = false;
-                            var emptyState = document.createElement('p');
-                            emptyState.className = 'home-top10-status';
-                            emptyState.textContent = 'Aucun titre validé en VF pour le moment. Les titres confirmés apparaîtront ici.';
-                            track.replaceChildren(emptyState);
-                            return { count: 0 };
-                        }
-                        renderTmdbReleaseCards(items, track, options);
-                        return { count: items.length };
-                    })
+                    if (!items.length) {
+                        shelf.hidden = false;
+                        var emptyState = document.createElement('p');
+                        emptyState.className = 'home-top10-status';
+                        emptyState.textContent = 'Aucune sortie récente trouvée sur TMDB pour le moment.';
+                        track.replaceChildren(emptyState);
+                        return { count: 0 };
+                    }
+                    renderTmdbReleaseCards(items, track, options);
+                    return { count: items.length };
+                })
                     .catch(function (error) {
                         console.error('Impossible de charger les sorties TMDB (' + options.mediaType + ').', error);
                         var message = document.createElement('p');
@@ -12307,7 +12268,9 @@
                     tags.className = 'card-tags-row';
                     var typeTag = document.createElement('span');
                     typeTag.className = 'card-type-tag-ext';
-                    typeTag.textContent = options.type === 'film' ? '🎬 FILM · VF' : '📺 SÉRIE · VF';
+                    typeTag.textContent = options.type === 'film'
+                        ? (item.vfVerified ? '🎬 FILM · VF VALIDÉE' : '🎬 FILM · VF NON VÉRIFIÉE')
+                        : (item.vfVerified ? '📺 SÉRIE · VF VALIDÉE' : '📺 SÉRIE · VF NON VÉRIFIÉE');
                     tags.appendChild(typeTag);
                     info.appendChild(tags);
 
