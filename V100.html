@@ -9624,16 +9624,11 @@
             <!-- ── NOUVEAUTÉS ── -->
             <div class="fp-section" id="fp-releases">
                 <p style="color:rgba(255,255,255,.55);font-size:.86rem;line-height:1.6;margin:0 0 16px;">
-                    Les rangées de nouveautés affichent automatiquement les sorties TMDB sans validation préalable. Elles ne garantissent ni la disponibilité en VF ni celle d’un lecteur. Tu peux enregistrer ici les titres dont tu as confirmé la VF.
+                    Les nouveautés TMDB sont ajoutées automatiquement au catalogue. Elles sont affichées en VF sans validation manuelle et ne nécessitent aucun cadenas.
                 </p>
-                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-                    <button class="btn-tmdb" id="btn-load-vf-series" type="button" onclick="loadVfCandidates('serie')">📺 Charger les séries à vérifier</button>
-                    <button class="btn-tmdb" id="btn-load-vf-films" type="button" onclick="loadVfCandidates('film')">🎬 Charger les films à vérifier</button>
+                <div id="vf-validation-status" role="status" style="color:rgba(46,204,113,.9);font-size:.85rem;">
+                    ✅ Mode automatique actif : lecture VF TMDB, sans étape de validation.
                 </div>
-                <p id="vf-validation-status" role="status" aria-live="polite" style="color:rgba(255,255,255,.65);font-size:.85rem;min-height:22px;">En attente du chargement des titres TMDB.</p>
-                <div id="vf-candidates-film" hidden style="max-height:420px;overflow:auto;gap:8px;margin-bottom:12px;"></div>
-                <div id="vf-candidates-serie" hidden style="max-height:420px;overflow:auto;gap:8px;margin-bottom:12px;"></div>
-                <button class="btn-fp-action" id="btn-save-vf-candidates" type="button" onclick="saveVfCandidates()" disabled>💾 Enregistrer les validations VF</button>
             </div>
 
             <!-- ── MAJ TMDB GLOBALE ── -->
@@ -11521,7 +11516,7 @@
                 var promises = [];
                 
                 if (currentTypeFilter === 'all' || currentTypeFilter === 'film' || currentTypeFilter === 'saga') {
-                    var fq = sb.from('films').select('id,title,thumb_url,banner_url,cat,access,video_url,description,emoji,badge,created_at', { count: 'exact' });
+                    var fq = sb.from('films').select('id,title,thumb_url,banner_url,cat,access,video_url,description,emoji,badge,tmdb_id,created_at', { count: 'exact' });
                     promises.push(applySupabaseFilters(fq).range(startIdx, endIdx).then(function(r) {
                         if (r.error) throw new Error('Films: ' + JSON.stringify(r.error));
                         if (r.count !== null) totalFilms = r.count;
@@ -12159,9 +12154,7 @@
                 loading.textContent = 'Chargement des dernières sorties…';
                 track.replaceChildren(loading);
 
-                return Promise.all([fetchTmdbReleaseCandidates(options), _tmdbVfLoadPromise]).then(function (results) {
-                    var allItems = results[0];
-                    var verifiedIds = new Set(_tmdbVfVerified[options.type]);
+                return fetchTmdbReleaseCandidates(options).then(function (allItems) {
                     var tmdbItems = allItems.slice(0, 10);
                     if (!tmdbItems.length) return [];
                     var tmdbIds = tmdbItems.map(function (item) { return String(item.id); });
@@ -12193,9 +12186,10 @@
                                     access: (localItem && localItem.access) || 'all',
                                     embedCode: localItem && localItem.video_url || '',
                                     episodes: options.type === 'serie' ? [] : undefined,
-                                    vfVerified: verifiedIds.has(String(tmdbItem.id)),
                                     availableInCatalog: !!localItem
                                 });
+                            }).filter(function (item) {
+                                return item.availableInCatalog;
                             });
                         });
                 }).then(function (items) {
@@ -12203,7 +12197,7 @@
                         shelf.hidden = false;
                         var emptyState = document.createElement('p');
                         emptyState.className = 'home-top10-status';
-                        emptyState.textContent = 'Aucune sortie récente trouvée sur TMDB pour le moment.';
+                        emptyState.textContent = 'Aucun nouveau titre disponible dans le catalogue pour le moment.';
                         track.replaceChildren(emptyState);
                         return { count: 0 };
                     }
@@ -12269,8 +12263,8 @@
                     var typeTag = document.createElement('span');
                     typeTag.className = 'card-type-tag-ext';
                     typeTag.textContent = options.type === 'film'
-                        ? (item.vfVerified ? '🎬 FILM · VF VALIDÉE' : '🎬 FILM · VF NON VÉRIFIÉE')
-                        : (item.vfVerified ? '📺 SÉRIE · VF VALIDÉE' : '📺 SÉRIE · VF NON VÉRIFIÉE');
+                        ? '🎬 FILM · VF'
+                        : '📺 SÉRIE · VF';
                     tags.appendChild(typeTag);
                     info.appendChild(tags);
 
@@ -12522,12 +12516,13 @@
                     if (item.type === 'film') {
                         if (item.id) card.dataset.filmId = item.id;
                         var g = catGradient(item.cat); var c1 = item.c1 || g.c1; var c2 = item.c2 || g.c2;
+                        var hasFilmPlayer = !!(item.embedCode || item.tmdb_id);
                         
                         var thumb = '<div class="card-thumb" style="background:linear-gradient(135deg,' + c1 + ',' + c2 + ');position:relative">';
                         if (item.thumbUrl) thumb += '<img src="' + window.optimizeCardPosterUrl(item.thumbUrl) + '" alt="' + item.title + '" loading="lazy" onerror="this.style.display=\'none\'">';
                         else thumb += '<div style="font-size:3.5rem;line-height:1;display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:absolute;inset:0;">' + item.emoji + '</div>';
                         if (item.access === 'vip') thumb += '<span class="card-vip-lock">👑 VIP</span>';
-                        thumb += '<div class="card-play-btn"><div class="card-play-icon' + (item.embedCode ? '' : ' no-video') + '">' + (item.embedCode ? '▶' : '🔒') + '</div></div>';
+                        thumb += '<div class="card-play-btn"><div class="card-play-icon' + (hasFilmPlayer ? '' : ' no-video') + '">' + (hasFilmPlayer ? '▶' : '🔒') + '</div></div>';
                         if (item.id) thumb += '<button class="btn-fav" id="fav-btn-film-' + item.id + '" onclick="event.stopPropagation();toggleFav(\'film\',\'' + item.id + '\',\'' + item.title.replace(/'/g, "\\'") + '\')" title="Ajouter aux favoris">♡</button>';
                         thumb += '</div>';
 
@@ -14543,10 +14538,13 @@
                     };
                     
                     var processed = '';
-                    if (embedCode.startsWith('<')) {
+                    if (window._currentFilmParams.tmdb_id && /^\d+$/.test(String(window._currentFilmParams.tmdb_id))) {
+                        var tmdbUrl = transformUrl(null, { type: 'movie', id: window._currentFilmParams.tmdb_id });
+                        processed = '<iframe src="' + tmdbUrl + '" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe>';
+                    } else if (embedCode && embedCode.startsWith('<')) {
                         var eCodeFinal = embedCode.replace(/src="([^"]+)"/, function(m, u) { return 'src="' + transformUrl(u) + '"'; });
                         processed = eCodeFinal.replace(/<iframe/gi, '<iframe style="width:100%;height:100%;border:none;"');
-                    } else {
+                    } else if (embedCode) {
                         var eCodeFinal = transformUrl(embedCode);
                         processed = '<iframe src="' + eCodeFinal + '" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe>';
                     }
@@ -15203,7 +15201,7 @@
                     return '<div class="content-item">' + thumb +
                         '<div class="content-item-info">' +
                         '<div class="content-item-title">' + f.title + (isLocked ? ' <span style="font-size:.7rem;background:rgba(255,200,0,.2);color:#ffd700;padding:2px 6px;border-radius:6px;font-weight:700;">🔒 Protégé</span>' : '') + '</div>' +
-                        '<div class="content-item-meta">' + f.cat + ' · ' + (f.access === 'vip' ? '👑 VIP' : '🌍 Public') + (f.video_url ? ' · ✅ lecteur' : ' · 🔒 sans lecteur') + '</div>' +
+                        '<div class="content-item-meta">' + f.cat + ' · ' + (f.access === 'vip' ? '👑 VIP' : '🌍 Public') + ((f.video_url || f.tmdb_id) ? ' · ✅ lecteur' : ' · 🔒 sans lecteur') + '</div>' +
                         '</div>' +
                         '<div class="content-item-actions">' +
                         '<button class="btn-fp-lock' + lockCls + '" title="' + lockTitle + '" data-title="' + safeTitle + '" onclick="event.stopPropagation();toggleTmdbLock(\'film\',\'' + f.id + '\',this)">' + lockIcon + '</button>' +
@@ -15318,7 +15316,7 @@
                             var old = document.querySelector('[data-film-id="' + editId + '"]');
                             if (old) old.remove();
                         }
-                        addFilmCard({ id: f.id, title: f.title, cat: f.cat, emoji: f.emoji || '🎬', badge: f.badge || 'new', access: f.access || 'all', embedCode: f.video_url, thumbUrl: f.thumb_url, bannerUrl: f.banner_url, description: f.description });
+                        addFilmCard({ id: f.id, title: f.title, cat: f.cat, emoji: f.emoji || '🎬', badge: f.badge || 'new', access: f.access || 'all', embedCode: f.video_url, thumbUrl: f.thumb_url, bannerUrl: f.banner_url, description: f.description, tmdb_id: f.tmdb_id });
                         applyVip(currentRole);
                         window.hideFilmForm();
                         loadFilmsList();
@@ -17160,7 +17158,7 @@
 
             // Bouton film
             if (item.type === 'film') {
-                var canPlay = !!item.embedCode;
+                var canPlay = !!(item.embedCode || item.tmdb_id);
                 var playBtn = document.createElement('button');
                 playBtn.className = 'btn-play-detail';
                 playBtn.disabled = !canPlay;
@@ -19279,8 +19277,9 @@
                 if (descEl) descEl.textContent = data.description || '';
 
                 if (playBtn) playBtn.onclick = function () {
-                    if (data.type === 'film' && data.embedCode) {
-                        window.openPlayer(data.embedCode, data.title, data.cat, data.access, null);
+                    if (data.type === 'film' && (data.embedCode || data.tmdb_id)) {
+                        window._pendingPlayerItem = data;
+                        window.openPlayer(data.embedCode || null, data.title, data.cat, data.access, null);
                     } else if (data.type === 'serie') {
                         window.getSerieEpisodes(data.id, data.tmdb_id, data.nb_saisons).then(function (r) {
                             window.openPlayer(null, data.title, data.cat, data.access, { id: data.id, nb_saisons: data.nb_saisons || 1, episodes: r.data || [], tmdb_id: data.tmdb_id });
@@ -19292,7 +19291,7 @@
 
                 if (moreBtn) moreBtn.onclick = function () {
                     if (data.type === 'film') {
-                        window.openDetailModal({ type: 'film', title: data.title, description: data.description || '', thumb: data.thumb, banner: data.banner, emoji: data.emoji || '🎬', badge: data.badge, cat: data.cat, access: data.access, embedCode: data.embedCode, id: data.id });
+                        window.openDetailModal({ type: 'film', title: data.title, description: data.description || '', thumb: data.thumb, banner: data.banner, emoji: data.emoji || '🎬', badge: data.badge, cat: data.cat, access: data.access, embedCode: data.embedCode, id: data.id, tmdb_id: data.tmdb_id });
                     } else {
                         window.getSerieEpisodes(data.id, data.tmdb_id, data.nb_saisons).then(function (r) {
                             window.openDetailModal({ type: 'serie', title: data.title, description: data.description || '', thumb: data.thumb, banner: data.banner, emoji: data.emoji || '📺', badge: data.badge || 'serie', cat: data.cat, access: data.access, nb_saisons: data.nb_saisons || 1, episodes: r.data || [], id: data.id, tmdb_id: data.tmdb_id });
@@ -19323,7 +19322,7 @@
                 if (!window.sb || _isSpotLoading) return;
                 _isSpotLoading = true;
                 Promise.all([
-                    window.sb.from('films').select('id,title,thumb_url,banner_url,cat,access,video_url,emoji,badge,description'),
+                    window.sb.from('films').select('id,title,thumb_url,banner_url,cat,access,video_url,emoji,badge,description,tmdb_id'),
                     window.sb.from('series').select('id,title,thumb_url,banner_url,cat,access,emoji,badge,description,nb_saisons,tmdb_id')
                 ]).then(function (res) {
                     _isSpotLoading = false;
@@ -19379,7 +19378,8 @@
                     description: content.description || '', thumb: content.thumb_url || null,
                     banner: content.banner_url || null, cat: content.cat || '', access: content.access || 'all',
                     embedCode: content.video_url || null, emoji: content.emoji || null,
-                    badge: content.badge || null, nb_saisons: content.nb_saisons || 1
+                    badge: content.badge || null, nb_saisons: content.nb_saisons || 1,
+                    tmdb_id: content.tmdb_id || null
                 };
 
                 /* Sauvegarder en localStorage immédiatement */
