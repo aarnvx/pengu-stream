@@ -12001,7 +12001,11 @@
                     var itemsById = new Map();
                     pages.forEach(function (page) {
                         (page.results || []).forEach(function (item) {
-                            if (item.id && item[options.dateField] && item[options.dateField] <= todayString) {
+                            var title = options.type === 'film'
+                                ? (item.title || item.original_title)
+                                : (item.name || item.original_name);
+                            if (item.id && item.poster_path && isLatinReleaseTitle(title)
+                                && item[options.dateField] && item[options.dateField] <= todayString) {
                                 itemsById.set(String(item.id), item);
                             }
                         });
@@ -12010,6 +12014,11 @@
                         return b[options.dateField].localeCompare(a[options.dateField]);
                     });
                 });
+            }
+
+            function isLatinReleaseTitle(title) {
+                var value = String(title || '').trim();
+                return !!value && /^[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}\p{Number}\p{Punctuation}\p{Separator}]+$/u.test(value);
             }
 
             function tmdbLanguageLabel(languageCode) {
@@ -12078,8 +12087,7 @@
                                     description: (localItem && localItem.description) || tmdbItem.overview || '',
                                     timestamp: new Date(tmdbItem[options.dateField]).getTime(),
                                     releaseDate: tmdbItem[options.dateField],
-                                    thumbUrl: (localItem && localItem.thumb_url) || (tmdbItem.poster_path
-                                        ? 'https://image.tmdb.org/t/p/w342' + tmdbItem.poster_path : ''),
+                                    thumbUrl: 'https://image.tmdb.org/t/p/w342' + tmdbItem.poster_path,
                                     bannerUrl: (localItem && localItem.banner_url) || (tmdbItem.backdrop_path
                                         ? 'https://image.tmdb.org/t/p/w1280' + tmdbItem.backdrop_path : ''),
                                     cat: (localItem && localItem.cat) || (options.type === 'film' ? 'film' : 'serie'),
@@ -12141,7 +12149,15 @@
                         poster.src = window.optimizeCardPosterUrl(item.thumbUrl);
                         poster.alt = 'Affiche de ' + title;
                         poster.loading = 'lazy';
-                        poster.onerror = function () { poster.style.display = 'none'; };
+                        poster.onerror = function () {
+                            card.remove();
+                            if (!track.querySelector('.home-tmdb-card')) {
+                                var message = document.createElement('p');
+                                message.className = 'home-top10-status';
+                                message.textContent = 'Aucune affiche disponible pour les nouveautés.';
+                                track.replaceChildren(message);
+                            }
+                        };
                         thumb.appendChild(poster);
                     } else {
                         var placeholder = document.createElement('span');
